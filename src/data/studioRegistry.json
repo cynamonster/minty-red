@@ -100,6 +100,19 @@
       "feedbackHistory": []
     },
     {
+      "slug": "vantage",
+      "title": "VANTAGE: Tactical Earth Observation Telemetry",
+      "version": "1.0.0",
+      "status": "ready_for_review",
+      "rating": null,
+      "tagline": "Tactical Earth Observation Telemetry",
+      "description": "Macro-scale planetary detective work from Landsat satellite imagery. Calibrate aerospace telemetry and pinpoint geological wonders.",
+      "category": "Earth Observation / Geography",
+      "targetSessionSeconds": 45,
+      "updatedAt": "2026-11-28T07:00:00Z",
+      "feedbackHistory": []
+    },
+    {
       "slug": "flagship",
       "title": "Flagship: Flag Identification",
       "version": "2.0.0",

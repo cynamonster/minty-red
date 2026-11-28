@@ -417,7 +417,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode }) {
           </div>
         </div>
 
-        <AdBanner format="auto" />
+        <AdBanner game="relic" onSelectGame={onSelectGame} />
       </GameContainer>
     );
   }
@@ -512,7 +512,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode }) {
         </div>
 
         <NextGameDrawer currentGameSlug="relic" onSelectGame={onSelectGame} />
-        <AdBanner format="auto" />
+        <AdBanner game="relic" onSelectGame={onSelectGame} />
       </GameContainer>
     );
   }

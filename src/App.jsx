@@ -228,7 +228,7 @@ export function App() {
         />
       )}
 
-      {/* 6. Dev Lab Game: RELIC */}
+      {/* 6. Production Game: RELIC */}
       {activeGame === 'relic' && (
         <RelicGame
           onHome={handleHome}

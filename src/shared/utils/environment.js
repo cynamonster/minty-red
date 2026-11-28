@@ -8,13 +8,13 @@ export const PUBLIC_GAMES = [
   'ethnos',
   'bearings',
   'flagship',
+  'relic',
 ];
 
 /**
  * Prototypes and games only visible on dev in the lab cartridges list.
  */
 export const LAB_GAMES = [
-  'relic',
   'metro',
   'roots',
 ];
@@ -25,7 +25,6 @@ export const LAB_GAMES = [
  */
 export const ALL_GAMES = [
   ...PUBLIC_GAMES,
-  'relic',
   'metro',
   'roots',
   'flaghex', // legacy alias for flagship
@@ -130,7 +129,7 @@ export function normalizeGameSlug(slug) {
 
 /**
  * Returns the list of games available in the current environment.
- * On production minty.red: 'orbitdrop', 'ethnos', 'bearings', 'flagship'
+ * On production minty.red: 'orbitdrop', 'ethnos', 'bearings', 'flagship', 'relic'
  * On dev site: production games + dev lab cartridges
  */
 export function getAvailableGames() {

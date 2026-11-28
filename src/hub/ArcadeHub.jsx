@@ -16,6 +16,7 @@ import {
   GamepadDirectional,
   Crown,
   DiagramFlowVertical,
+  Satellite,
 } from 'lucide-react';
 import { soundEngine } from '../shared/audio/soundEngine';
 import { getGameStats } from '../shared/storage/playerStorage';
@@ -51,13 +52,24 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
   // Live production games (available on production and dev)
   const liveProductionGames = [
     {
+      slug: 'relic',
+      title: 'R.E.L.I.C.',
+      displayTitle: 'RELIC',
+      tagline: 'Forensic Archeology Challenge',
+      description: 'The automated Vane Vault is decaying in orbit. Crack vacuum stasis pods, calibrate year and map coordinates, and beam relics to history in 45s.',
+      stats: relicStats,
+      badge: 'ARCHEOLOGY',
+      badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+      icon: RotateCcwClock,
+    },
+    {
       slug: 'flagship',
       title: 'FLAGSHIP',
       displayTitle: 'Flagship',
       tagline: 'Flag Identification',
       description: 'Identify sovereign naval ensigns from abstract optical color signals before boiler steam pressure vents!',
       stats: flagshipStats,
-      badge: 'NAVAL',
+      badge: 'TRENDING',
       badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
       icon: Anchor,
     },
@@ -88,19 +100,6 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
   // Coming Soon games in active pipeline
   const comingSoonGames = [
     {
-      slug: 'relic',
-      title: 'R.E.L.I.C.',
-      displayTitle: 'RELIC',
-      tagline: 'Forensic Archeology Challenge',
-      description: 'The automated Vane Vault is decaying in orbit. Crack vacuum stasis pods, calibrate year and map coordinates, and beam relics to history in 45s.',
-      stats: relicStats,
-      statusLabel: 'IN TESTING',
-      statusColor: 'bg-purple-500/10 text-purple-300 border-purple-500/30',
-      dotColor: 'bg-purple-400',
-      iconBg: 'bg-purple-500/10 border-purple-500/30 text-purple-400',
-      icon: RotateCcwClock,
-    },
-    {
       slug: 'metro',
       title: 'METRO',
       displayTitle: 'Metro Topology',
@@ -126,6 +125,19 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       iconBg: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
       icon: DiagramFlowVertical,
     },
+    {
+      slug: 'vantage',
+      title: 'VANTAGE',
+      displayTitle: 'Vantage',
+      tagline: 'Tactical Earth Observation Telemetry',
+      description: 'Macro-scale planetary detective work from Landsat satellite imagery. Calibrate aerospace telemetry and pinpoint geological wonders.',
+      stats: null,
+      statusLabel: 'COMING SOON',
+      statusColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
+      dotColor: 'bg-emerald-400',
+      iconBg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
+      icon: Satellite,
+    },
   ];
 
   // Visible playable game totals
@@ -137,7 +149,8 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (orbitdropStats?.currentStreak || 0) +
       (ethnosStats?.currentStreak || 0) +
       (bearingsStats?.currentStreak || 0)
-    : (orbitdropStats?.currentStreak || 0) +
+    : (relicStats?.currentStreak || 0) +
+      (orbitdropStats?.currentStreak || 0) +
       (ethnosStats?.currentStreak || 0) +
       (bearingsStats?.currentStreak || 0) +
       (flagshipStats?.currentStreak || 0);
@@ -150,7 +163,8 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (orbitdropStats?.gamesPlayed || 0) +
       (ethnosStats?.gamesPlayed || 0) +
       (bearingsStats?.gamesPlayed || 0)
-    : (orbitdropStats?.gamesPlayed || 0) +
+    : (relicStats?.gamesPlayed || 0) +
+      (orbitdropStats?.gamesPlayed || 0) +
       (ethnosStats?.gamesPlayed || 0) +
       (bearingsStats?.gamesPlayed || 0) +
       (flagshipStats?.gamesPlayed || 0);

@@ -47,6 +47,9 @@ export const AD_SLOTS = {
   bearinglock:
     (typeof import.meta !== 'undefined' && (import.meta.env?.VITE_ADSENSE_SLOT_BEARINGS || import.meta.env?.VITE_ADSENSE_SLOT_BEARINGLOCK)) ||
     '1000000010',
+  relic:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ADSENSE_SLOT_RELIC) ||
+    '1000000011',
   default:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ADSENSE_SLOT_DEFAULT) ||
     '1000000000',
@@ -112,6 +115,17 @@ export const HOUSE_ADS = [
     accentColor: '#f59e0b',
     bgGradient: 'from-amber-950/40 via-orange-950/30 to-slate-900/60',
     borderColor: 'border-amber-500/30',
+  },
+  {
+    id: 'relic-salvage',
+    gameSlug: 'relic',
+    title: 'R.E.L.I.C.',
+    tagline: 'Forensic Archeology & Chronology Challenge',
+    cta: 'Play Now',
+    icon: 'RotateCcwClock',
+    accentColor: '#a855f7',
+    bgGradient: 'from-purple-950/40 via-violet-950/30 to-slate-900/60',
+    borderColor: 'border-purple-500/30',
   },
   // {
   //   id: 'roots-origins',

@@ -25,6 +25,7 @@ import {
   Anchor,
   Compass,
   PersonStanding,
+  RotateCcwClock,
 } from 'lucide-react';
 
 const ICON_MAP = {
@@ -37,7 +38,8 @@ const ICON_MAP = {
   GamepadDirectional,
   Anchor,
   Flag,
-  PersonStanding
+  PersonStanding,
+  RotateCcwClock,
 };
 
 export function AdBanner({

@@ -26,7 +26,7 @@ import { soundEngine } from '../../../shared/audio/soundEngine';
 const VAULT_ICON_CATALOG = [
   { id: 'mirror', name: 'Scrying Glass', icon: MirrorRectangular, tag: 'OBS-158' },
   { id: 'pyramid', name: 'Tachyon Prism', icon: Pyramid, tag: 'GEO-299' },
-  { id: 'feather', name: 'Plumed Relic', icon: Feather, tag: 'BIO-400' },
+  { id: 'feather', name: 'Archaeopteryx', icon: Feather, tag: 'BIO-400' },
   { id: 'lens', name: 'Nimrud Lens', icon: Lens, tag: 'OPT-185' },
   { id: 'cuboid', name: 'Saqqaran Box', icon: Cuboid, tag: 'EGP-024' },
   { id: 'testTube', name: 'Alchemic Phial', icon: TestTubeDiagonal, tag: 'ALC-079' },
@@ -394,13 +394,13 @@ export function VaneVaultHero({ className = '' }) {
                 >
                   {item.name}
                 </div>
-                <div
+                {/* <div
                   className={`text-[6px] font-mono ${
                     isCenter ? 'text-cyan-400 font-bold' : 'text-slate-500'
                   }`}
                 >
                   CHAMBER {String(itemIndex + 1).padStart(2, '0')}/{String(total).padStart(2, '0')}
-                </div>
+                </div> */}
               </div>
             </div>
           );
