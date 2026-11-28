@@ -8,6 +8,7 @@
     "build": "vite build && node scripts/prerender-og-routes.js",
     "generate:og": "swift -module-cache-path /tmp/swift-cache scripts/generate-og-images.swift",
     "preview": "vite preview",
+    "test:pass": "node scripts/test-arcade-pass.js",
     "deploy:manual": "npm run build && wrangler pages deploy dist --project-name=minty-red",
     "deploy:manual:preview": "npm run build && wrangler pages deploy dist --project-name=minty-red --branch=preview"
   },

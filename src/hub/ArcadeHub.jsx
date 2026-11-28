@@ -345,7 +345,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               </span>
               <span className="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs uppercase group-hover:bg-emerald-300 group-hover:scale-105 transition-all shadow-md shadow-emerald-400/20 flex items-center gap-1">
                 <Play className="w-3 h-3 fill-current" />
-                <span>ENTER</span>
+                <span>Play</span>
               </span>
             </div>
           </div>

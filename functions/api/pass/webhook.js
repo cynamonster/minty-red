@@ -25,6 +25,19 @@ export async function onRequestPost(context) {
               updatedAt: Date.now(),
             })
           );
+          if (session.subscription) {
+            await kv.put(
+              `sub:${session.subscription}`,
+              JSON.stringify({
+                active: true,
+                status: 'active',
+                email,
+                customerId: session.customer,
+                tier: plan,
+                updatedAt: Date.now(),
+              })
+            );
+          }
         }
         break;
       }
@@ -32,20 +45,52 @@ export async function onRequestPost(context) {
       case 'customer.subscription.updated': {
         const sub = event.data?.object;
         const status = sub?.status; // 'active', 'past_due', 'canceled'
-        // If customer ID is mapped
-        if (kv && sub?.customer) {
-          // Update status
+        if (kv && sub?.id) {
           const active = status === 'active' || status === 'trialing';
-          // Find email associated or save by customerId
-          await kv.put(`sub:${sub.id}`, JSON.stringify({ active, status, updatedAt: Date.now() }));
+          let email = sub.metadata?.email;
+          const existingRaw = await kv.get(`sub:${sub.id}`);
+          if (existingRaw) {
+            try {
+              const existing = JSON.parse(existingRaw);
+              if (!email && existing.email) email = existing.email;
+            } catch {}
+          }
+
+          await kv.put(
+            `sub:${sub.id}`,
+            JSON.stringify({ active, status, email, customerId: sub.customer, updatedAt: Date.now() })
+          );
+
+          if (email) {
+            const passRaw = await kv.get(`pass:${email.toLowerCase()}`);
+            if (passRaw) {
+              const passData = JSON.parse(passRaw);
+              passData.active = active;
+              passData.status = status;
+              passData.updatedAt = Date.now();
+              await kv.put(`pass:${email.toLowerCase()}`, JSON.stringify(passData));
+            }
+          }
         }
         break;
       }
 
       case 'customer.subscription.deleted': {
         const sub = event.data?.object;
-        if (kv && sub?.customer) {
-          await kv.put(`sub:${sub.id}`, JSON.stringify({ active: false, status: 'canceled', updatedAt: Date.now() }));
+        if (kv && sub?.id) {
+          let email = sub.metadata?.email;
+          const existingRaw = await kv.get(`sub:${sub.id}`);
+          if (existingRaw) {
+            try {
+              const existing = JSON.parse(existingRaw);
+              if (!email && existing.email) email = existing.email;
+            } catch {}
+          }
+
+          if (email) {
+            await kv.delete(`pass:${email.toLowerCase()}`);
+          }
+          await kv.delete(`sub:${sub.id}`);
         }
         break;
       }

@@ -53,6 +53,13 @@ export function ArcadePassProvider({ children }) {
       setPassInfo(null);
       return;
     }
+    // If expired, clear rather than saving active pass
+    if (info.expiresAt && info.expiresAt < Date.now()) {
+      localStorage.removeItem(STORAGE_KEY);
+      setIsPassHolder(false);
+      setPassInfo(null);
+      return;
+    }
     const data = {
       active: true,
       tier: info.tier || 'annual',
@@ -107,12 +114,15 @@ export function ArcadePassProvider({ children }) {
       try {
         const rawJson = passToken.includes('.') ? atob(passToken.split('.')[1]) : atob(passToken);
         const payload = JSON.parse(rawJson);
-        savePassState({
-          token: passToken,
-          email: payload.email,
-          tier: payload.tier || 'annual',
-          expiresAt: payload.exp ? payload.exp * 1000 : null,
-        });
+        const expiresAt = payload.exp ? payload.exp * 1000 : null;
+        if (!expiresAt || expiresAt > Date.now()) {
+          savePassState({
+            token: passToken,
+            email: payload.email,
+            tier: payload.tier || 'annual',
+            expiresAt,
+          });
+        }
       } catch {
         savePassState({ token: passToken, active: true });
       }
@@ -120,30 +130,37 @@ export function ArcadePassProvider({ children }) {
       params.delete('pass_token');
       const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
       window.history.replaceState(null, '', cleanUrl);
-    } else if (passSuccess && sessionId) {
+    } else if (passSuccess) {
       // Returned from Stripe Checkout
-      fetch(`/api/pass/verify?session_id=${encodeURIComponent(sessionId)}`)
-        .then((res) => (res.ok ? res.json() : Promise.reject(res)))
-        .then((data) => {
-          savePassState({
-            tier: data.tier || 'annual',
-            email: data.email,
-            token: data.token,
-            expiresAt: data.expiresAt,
-            subscriptionId: data.subscriptionId,
-            customerId: data.customerId,
+      if (sessionId) {
+        fetch(`/api/pass/verify?session_id=${encodeURIComponent(sessionId)}`)
+          .then((res) => (res.ok ? res.json() : Promise.reject(res)))
+          .then((data) => {
+            savePassState({
+              tier: data.tier || 'annual',
+              email: data.email,
+              token: data.token,
+              expiresAt: data.expiresAt,
+              subscriptionId: data.subscriptionId,
+              customerId: data.customerId,
+            });
+          })
+          .catch(() => {
+            // Fallback optimistic activation if session was successful
+            savePassState({ tier: 'annual', active: true });
+          })
+          .finally(() => {
+            params.delete('pass_success');
+            params.delete('session_id');
+            const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+            window.history.replaceState(null, '', cleanUrl);
           });
-        })
-        .catch(() => {
-          // Fallback optimistic activation if session was successful
-          savePassState({ tier: 'annual', active: true });
-        })
-        .finally(() => {
-          params.delete('pass_success');
-          params.delete('session_id');
-          const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
-          window.history.replaceState(null, '', cleanUrl);
-        });
+      } else {
+        savePassState({ tier: 'annual', active: true });
+        params.delete('pass_success');
+        const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+        window.history.replaceState(null, '', cleanUrl);
+      }
     }
   }, [savePassState]);
 

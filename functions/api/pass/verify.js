@@ -8,7 +8,10 @@ export async function onRequestGet(context) {
     const sessionId = url.searchParams.get('session_id');
 
     if (!sessionId) {
-      return new Response(JSON.stringify({ message: 'Missing session_id' }), { status: 400 });
+      return new Response(JSON.stringify({ message: 'Missing session_id' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     // Mock dev session support
@@ -51,8 +54,9 @@ export async function onRequestGet(context) {
 
     // Persist in Cloudflare KV if available
     if (env.PASS_STORE && email) {
+      const emailLower = email.toLowerCase();
       await env.PASS_STORE.put(
-        `pass:${email.toLowerCase()}`,
+        `pass:${emailLower}`,
         JSON.stringify({
           active: true,
           tier: plan,
@@ -61,6 +65,19 @@ export async function onRequestGet(context) {
           updatedAt: Date.now(),
         })
       );
+      if (session.subscription) {
+        await env.PASS_STORE.put(
+          `sub:${session.subscription}`,
+          JSON.stringify({
+            active: true,
+            status: 'active',
+            email: emailLower,
+            customerId: session.customer,
+            tier: plan,
+            updatedAt: Date.now(),
+          })
+        );
+      }
     }
 
     return new Response(

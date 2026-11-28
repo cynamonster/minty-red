@@ -80,13 +80,23 @@ export async function onRequestPost(context) {
     }
 
     // Update Cloudflare KV if available
-    if (env.PASS_STORE && email) {
-      const raw = await env.PASS_STORE.get(`pass:${email}`);
+    let resolvedEmail = email;
+    if (!resolvedEmail && env.PASS_STORE && subscriptionId) {
+      const subRaw = await env.PASS_STORE.get(`sub:${subscriptionId}`);
+      if (subRaw) {
+        try {
+          const subData = JSON.parse(subRaw);
+          if (subData.email) resolvedEmail = subData.email;
+        } catch {}
+      }
+    }
+    if (env.PASS_STORE && resolvedEmail) {
+      const raw = await env.PASS_STORE.get(`pass:${resolvedEmail}`);
       if (raw) {
         const record = JSON.parse(raw);
         record.cancelAtPeriodEnd = true;
         record.updatedAt = Date.now();
-        await env.PASS_STORE.put(`pass:${email}`, JSON.stringify(record));
+        await env.PASS_STORE.put(`pass:${resolvedEmail}`, JSON.stringify(record));
       }
     }
 

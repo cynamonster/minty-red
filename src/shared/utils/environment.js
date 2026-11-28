@@ -112,7 +112,37 @@ export function isDevSite() {
 export function shouldHideAds() {
   if (typeof window === 'undefined') return false;
   const host = (window.location.hostname || '').toLowerCase();
-  return host === 'dev.minty.red' || host.endsWith('.dev.minty.red');
+  if (host === 'dev.minty.red' || host.endsWith('.dev.minty.red')) {
+    return true;
+  }
+
+  // Check URL query parameters (?pass=true or ?pass=1)
+  try {
+    const search = window.location.search || '';
+    if (search) {
+      const params = new URLSearchParams(search);
+      if (
+        params.get('pass') === 'true' ||
+        params.get('pass') === '1' ||
+        params.has('pass')
+      ) {
+        return true;
+      }
+    }
+  } catch {}
+
+  // Check Arcade Pass in localStorage
+  try {
+    const raw = localStorage.getItem('minty_arcade_pass');
+    if (raw) {
+      const pass = JSON.parse(raw);
+      if (pass?.active && (!pass.expiresAt || pass.expiresAt > Date.now())) {
+        return true;
+      }
+    }
+  } catch {}
+
+  return false;
 }
 
 /**

@@ -8,6 +8,20 @@ export async function onRequestPost(context) {
     const plan = 'annual';
     const returnUrl = body.returnUrl || 'https://minty.red/';
 
+    // Validate returnUrl
+    let parsedReturnUrl;
+    try {
+      parsedReturnUrl = new URL(returnUrl);
+      if (!['http:', 'https:'].includes(parsedReturnUrl.protocol)) {
+        throw new Error('Invalid protocol');
+      }
+    } catch {
+      return new Response(JSON.stringify({ message: 'Invalid returnUrl' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const stripeKey = env.STRIPE_SECRET_KEY;
     const selectedPriceId = env.STRIPE_PRICE_ID_ANNUAL || 'price_annual_sample';
 
@@ -29,7 +43,7 @@ export async function onRequestPost(context) {
       );
     }
 
-    const cleanOrigin = new URL(returnUrl).origin;
+    const cleanOrigin = parsedReturnUrl.origin;
     const successUrl = `${cleanOrigin}/?pass_success=1&session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl = returnUrl;
 

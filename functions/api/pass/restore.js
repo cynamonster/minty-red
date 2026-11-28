@@ -53,7 +53,7 @@ export async function onRequestPost(context) {
     }
 
     // Dev/Mock fallback for testing
-    if (!passRecord && (!stripeKey || stripeKey.includes('sample'))) {
+    if (!passRecord && (!stripeKey || stripeKey.includes('sample') || stripeKey === 'placeholder')) {
       passRecord = { active: true, tier: 'annual', email };
     }
 

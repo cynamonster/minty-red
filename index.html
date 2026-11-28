@@ -23,6 +23,11 @@
     <meta name="twitter:description" content="Fun, fast, free daily games right in your browser. Find your favorite." />
     <meta name="twitter:image" content="https://minty.red/images/og/hub.png" />
 
+    <!-- PWA & Favicon -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -64,5 +69,12 @@
   <body class="bg-[#07090e] text-slate-100 select-none overflow-x-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+        window.addEventListener('load', function() {
+          navigator.serviceWorker.register('/sw.js').catch(function() {});
+        });
+      }
+    </script>
   </body>
 </html>
