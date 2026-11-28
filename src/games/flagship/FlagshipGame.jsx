@@ -931,20 +931,43 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
     soundEngine.playTap();
     const correctCount = history.filter((h) => h.correct).length;
     const totalCount = mode === 'infinite' ? history.length : (questions.length || 5);
+    const rating = getRating();
+    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
+    const seed = mode === 'daily' ? getDailySeed() : Math.floor(Math.random() * 999999) + 1;
+    const challenge = encodeChallenge('flagship', seed, totalScore, totalGameTimeRef.current);
+    const challengeUrl = `${origin}/flagship?c=${challenge}`;
+
+    const emojiBlocks = history.map((h) => (h.correct ? '🟩' : '🟥')).join(' ');
+
+    const lines = [];
+    if (mode === 'infinite') {
+      lines.push('⚓ FLAGSHIP // Infinite High Seas Patrol ⚓');
+      lines.push(`Rank: ${rating.title} (${correctCount} Flags Spotted • ${totalScore.toLocaleString()} pts)`);
+      lines.push(emojiBlocks);
+    } else {
+      lines.push('⚓ FLAGSHIP // Naval Signal Dispatch ⚓');
+      lines.push(`Rank: ${rating.title} • Speed: ${totalGameTimeRef.current.toFixed(1)}s`);
+      lines.push(emojiBlocks);
+      if (stats.currentStreak > 1 && mode === 'daily') {
+        lines.push(`🔥 ${stats.currentStreak} Day Streak`);
+      }
+    }
+
+    lines.push(`Can you beat my patrol? 👉 ${challengeUrl}`);
+    const text = lines.join('\n');
+
     const res = await shareResult({
-      gameTitle: 'flagship',
+      gameTitle: 'Flagship',
       score: correctCount,
       total: totalCount,
       timeSeconds: totalGameTimeRef.current,
       streak: stats.currentStreak,
       history,
-      customText:
-        mode === 'infinite'
-          ? `⚓ Flagship Infinite Patrol: Identified ${correctCount} flags with ${totalScore} honors!`
-          : undefined,
+      challengeCode: challenge,
+      customText: text,
     });
 
-    if (res.method === 'clipboard') {
+    if (res.success || res.method === 'clipboard') {
       setCopyToast('Admiralty dispatch copied to clipboard!');
       setTimeout(() => setCopyToast(null), 2500);
     }

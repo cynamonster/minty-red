@@ -422,10 +422,37 @@ export function EthnosGame({ onHome, onSelectGame, challengeCode }) {
   const handleShare = async () => {
     soundEngine.playTap();
     const challenge = encodeChallenge('ethnos', getDailySeed(), totalScore, totalGameTimeRef.current);
-    const avgDistance =
-      history.length > 0
-        ? Math.round(history.reduce((acc, h) => acc + h.distanceKm, 0) / history.length)
-        : 0;
+    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
+    const challengeUrl = `${origin}/ethnos?c=${challenge}`;
+
+    const rankTitle =
+      totalScore >= 20000
+        ? 'Grand Anthropologist'
+        : totalScore >= 14000
+        ? 'Regional Ethnographer'
+        : 'Curious Explorer';
+
+    const emojiBlocks = history
+      .map((h) => {
+        if (h.isInsideCore || h.points >= 4800) return '🟩';
+        if (h.points >= 4000) return '🟨';
+        if (h.points >= 2000) return '🟧';
+        return '🟥';
+      })
+      .join(' ');
+
+    const lines = [
+      `🌍 ETHNOS // Ethnoguesser 🌍`,
+      `Rank: ${rankTitle} (${totalScore.toLocaleString()} / 25,000)`,
+      emojiBlocks,
+    ];
+
+    if (stats.currentStreak > 1 && mode === 'daily') {
+      lines.push(`🔥 ${stats.currentStreak} Day Streak`);
+    }
+
+    lines.push(`Explore the cultures 👉 ${challengeUrl}`);
+    const text = lines.join('\n');
 
     const res = await shareResult({
       gameTitle: 'Ethnos',
@@ -435,10 +462,11 @@ export function EthnosGame({ onHome, onSelectGame, challengeCode }) {
       streak: stats.currentStreak,
       history,
       challengeCode: challenge,
+      customText: text,
     });
 
-    if (res.method === 'clipboard') {
-      setCopyFeedback(`Copied score: ${totalScore} pts (Avg ${avgDistance} km)!`);
+    if (res.success || res.method === 'clipboard') {
+      setCopyFeedback(`Debrief copied to clipboard!`);
       setTimeout(() => setCopyFeedback(null), 2500);
     }
   };

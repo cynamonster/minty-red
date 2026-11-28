@@ -27,7 +27,7 @@ import {
 } from '../../shared/storage/playerStorage';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
-import { copyShareText } from '../../shared/share/shareService';
+import { shareResult, copyShareText } from '../../shared/share/shareService';
 import {
   encodeChallenge,
   decodeChallenge,
@@ -343,7 +343,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode }) {
   };
 
   // Generate shareable Wordle-style summary
-  const handleShare = () => {
+  const handleShare = async () => {
     soundEngine.playTap();
     const avgError =
       history.length > 0
@@ -354,12 +354,12 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode }) {
 
     const emojiGrid = history
       .map((h) => {
-        if (h.delta <= 1.5) return '🎯';
-        if (h.delta <= 12) return '🟢';
-        if (h.delta <= 25) return '🟡';
-        return '🔴';
+        if (h.delta <= 1.5) return '🟩';
+        if (h.delta <= 12) return '🟨';
+        if (h.delta <= 25) return '🟧';
+        return '🟥';
       })
-      .join('');
+      .join(' ');
 
     const modeLabel =
       mode === 'daily'
@@ -368,15 +368,39 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode }) {
         ? 'Time Challenge'
         : '1v1 Match';
 
-    const text = `🧭 BEARINGS° (${modeLabel})
-Score: ${totalScore.toLocaleString()} pts | Avg Deviation: ±${avgError}°
-${emojiGrid}
-True Meridians: ${bullseyeCount} 🎯
-Play now: ${window.location.origin}/bearings`;
+    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
+    const seed = activeSeedRef.current || (mode === 'daily' ? getDailySeed() : Date.now());
+    const totalTime = Math.round((Date.now() - gameStartTimeRef.current) / 1000);
+    const code = encodeChallenge('bearings', seed, totalScore, totalTime);
+    const challengeUrl = `${origin}/bearings?c=${code}`;
 
-    copyShareText(text);
-    setCopyFeedback('Copied result to clipboard!');
-    setTimeout(() => setCopyFeedback(null), 2500);
+    const lines = [
+      `🧭 BEARINGS° // ${modeLabel} 🧭`,
+      `Score: ${totalScore.toLocaleString()} pts • Avg Deviation: ±${avgError}°`,
+      emojiGrid,
+    ];
+
+    if (stats.currentStreak > 1 && mode === 'daily') {
+      lines.push(`🔥 ${stats.currentStreak} Day Streak`);
+    }
+
+    lines.push(`Calibrate your compass 👉 ${challengeUrl}`);
+    const text = lines.join('\n');
+
+    const res = await shareResult({
+      gameTitle: 'Bearings',
+      score: totalScore,
+      total: 25000,
+      timeSeconds: totalTime,
+      streak: stats.currentStreak,
+      challengeCode: code,
+      customText: text,
+    });
+
+    if (res.success || res.method === 'clipboard') {
+      setCopyFeedback('Copied result to clipboard!');
+      setTimeout(() => setCopyFeedback(null), 2500);
+    }
   };
 
   // Generate 1v1 challenge URL

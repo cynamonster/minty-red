@@ -30,6 +30,7 @@ import { AdBanner } from '../../shared/components/AdBanner';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
   getDailySeed,
+  getTodayKey,
   saveGameScore,
   getGameStats,
   canPlayInfiniteMode,
@@ -975,6 +976,45 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
   const handleShare = async () => {
     soundEngine.playTap();
     const challenge = encodeChallenge('orbitdrop', getDailySeed(), score, totalProbesUsed);
+    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
+    const challengeUrl = `${origin}/orbitdrop?c=${challenge}`;
+
+    const dateStr = activeDateKey || getTodayKey();
+    const rating = getRating();
+    const totalSlingshots = missionHistory.reduce(
+      (acc, m) => acc + (m.slingshotBonus > 0 ? Math.round(m.slingshotBonus / 250) : 0),
+      0
+    );
+
+    const emojiGrid = missionHistory
+      .map((m) => {
+        if (!m.success) return '🟥';
+        if (m.attempts === 1) return '🟩';
+        if (m.attempts <= 3) return '🟨';
+        if (m.attempts <= 9) return '🟧';
+        return '🟥';
+      })
+      .join(' ');
+
+    const missionLine =
+      mode === 'daily'
+        ? `Daily Mission Completed with ${totalProbesUsed} Probes • ${totalSlingshots} Slingshots`
+        : `Mission Patrol Completed with ${totalProbesUsed} Probes • ${totalSlingshots} Slingshots`;
+
+    const lines = [
+      `🪐 ORBITDROP #${dateStr} ⚡ minty.red`,
+      `Rank: ${rating.title} (${score.toLocaleString()} pts)`,
+      missionLine,
+      emojiGrid,
+    ];
+
+    if (stats.currentStreak > 1 && mode === 'daily') {
+      lines.push(`🔥 ${stats.currentStreak} Day Streak`);
+    }
+
+    lines.push(`Can you beat my trajectory? 👉 ${challengeUrl}`);
+    const text = lines.join('\n');
+
     const result = await shareResult({
       gameTitle: 'OrbitDrop',
       score,
@@ -983,6 +1023,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
       streak: stats.currentStreak,
       history: missionHistory.map((m) => ({ correct: m.success })),
       challengeCode: challenge,
+      customText: text,
     });
 
     if (result.success) {

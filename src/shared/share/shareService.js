@@ -46,23 +46,36 @@ export async function copyShareText(text) {
   }
 }
 
-export async function shareResult({ gameTitle, score, total, timeSeconds, streak, history, challengeCode }) {
-  const text = formatWordleShare({ gameTitle, score, total, timeSeconds, streak, history, challengeCode });
+export async function shareResult(options, legacyCustomText) {
+  let gameTitle = '';
+  let score = 0;
+  let challengeCode = null;
+  let text = '';
+
+  if (typeof options === 'string') {
+    gameTitle = options;
+    text = legacyCustomText || options;
+  } else if (options && typeof options === 'object') {
+    gameTitle = options.gameTitle || '';
+    score = options.score || 0;
+    challengeCode = options.challengeCode || null;
+    text = options.customText || options.text || formatWordleShare(options);
+  }
 
   try {
     const slug = (gameTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     trackShare(slug, challengeCode ? 'challenge' : 'score', score);
   } catch {}
 
-  if (navigator.share) {
+  if (typeof navigator !== 'undefined' && navigator.share) {
     try {
       await navigator.share({
-        title: `${gameTitle} on Minty.red`,
+        title: `${gameTitle || 'Minty'} on Minty.red`,
         text: text,
       });
       return { method: 'native', success: true };
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err && err.name !== 'AbortError') {
         const copied = await copyShareText(text);
         return { method: 'clipboard', success: copied };
       }

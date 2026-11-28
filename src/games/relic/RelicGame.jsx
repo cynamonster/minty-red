@@ -19,7 +19,7 @@ import {
   saveGameScore,
   getGameStats,
 } from '../../shared/storage/playerStorage';
-import { copyShareText } from '../../shared/share/shareService';
+import { shareResult, copyShareText } from '../../shared/share/shareService';
 import { encodeChallenge, decodeChallenge } from '../../shared/challenge/challengeCodec';
 import {
   Clock,
@@ -299,25 +299,43 @@ export function RelicGame({ onHome, onSelectGame, challengeCode }) {
   const handleShare = async () => {
     soundEngine.playTap();
     const rank = getRank(totalScore);
-    const emojiBlocks = history.map((h) => h.result.emoji).join('');
-    const timeStr = Math.round(totalElapsedSecRef.current);
-    const shareUrl = `${window.location.origin}/relic`;
+    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
+    const code = encodeChallenge('relic', getDailySeed(), totalScore, totalElapsedSecRef.current);
+    const challengeUrl = `${origin}/relic?c=${code}`;
+
+    const emojiBlocks = history
+      .map((h) => {
+        if (h.result.hasResonanceBonus) return '🟩';
+        if (h.result.totalRoundScore >= 3800) return '🟨';
+        if (h.result.totalRoundScore >= 2000) return '🟧';
+        return '🟥';
+      })
+      .join(' ');
 
     const lines = [
-      `⚡ R.E.L.I.C. — Temporal Restitution Protocol ⚡`,
-      `Score: ${totalScore.toLocaleString()} / 25,000 (${rank.tier}-Rank: ${rank.title})`,
-      `${emojiBlocks} in ${timeStr}s`,
+      `⚡ R.E.L.I.C. // Temporal Repair ⚡`,
+      `${rank.tier}-Rank: ${rank.title} (${totalScore.toLocaleString()} / 25,000)`,
+      emojiBlocks,
     ];
 
     if (stats.currentStreak > 1 && mode === 'daily') {
       lines.push(`🔥 ${stats.currentStreak} Day Streak`);
     }
 
-    lines.push(`Play 👉 ${shareUrl}`);
+    lines.push(`Restore the timeline 👉 ${challengeUrl}`);
 
     const text = lines.join('\n');
-    const success = await copyShareText(text);
-    if (success) {
+    const res = await shareResult({
+      gameTitle: 'RELIC',
+      score: totalScore,
+      total: 25000,
+      timeSeconds: totalElapsedSecRef.current,
+      streak: stats.currentStreak,
+      challengeCode: code,
+      customText: text,
+    });
+
+    if (res.success || res.method === 'clipboard') {
       setCopyFeedback('Debrief copied to clipboard!');
       setTimeout(() => setCopyFeedback(null), 2500);
     }
