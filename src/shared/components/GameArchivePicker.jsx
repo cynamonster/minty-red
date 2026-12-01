@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useArcadePass } from '../context/ArcadePassContext';
-import { getArchiveHistory, getTodayKey } from '../storage/playerStorage';
+import {
+  getArchiveHistory,
+  getTodayKey,
+  isArchiveDateUnlocked,
+  unlockArchiveDate,
+} from '../storage/playerStorage';
 import { isDevSite } from '../utils/environment';
+import { isH5AdsEnabled, showRewardedAd } from '../ads/h5AdsService';
 import {
   Calendar,
   X,
@@ -9,8 +15,8 @@ import {
   ChevronRight,
   Lock,
   Check,
-  Star,
   Sparkles,
+  Play,
 } from 'lucide-react';
 
 const MONTH_NAMES = [
@@ -32,11 +38,13 @@ export function GameArchivePicker({
 
   const [currentYear, setCurrentYear] = useState(todayYear);
   const [currentMonth, setCurrentMonth] = useState(todayMonthNum - 1); // 0-indexed
+  const [pendingUnlockDate, setPendingUnlockDate] = useState(null);
 
   useEffect(() => {
     if (isOpen) {
       setCurrentYear(todayYear);
       setCurrentMonth(todayMonthNum - 1);
+      setPendingUnlockDate(null);
     }
   }, [isOpen, todayYear, todayMonthNum]);
 
@@ -92,19 +100,45 @@ export function GameArchivePicker({
 
     if (dateStr > todayKey) return; // Future date
 
-    if (dateStr === todayKey) {
+    if (dateStr === todayKey || isArchiveDateUnlocked(gameSlug, dateStr)) {
       onSelectDate(dateStr);
       onClose();
       return;
     }
 
     if (!isPassHolder && !isDevSite()) {
+      if (isH5AdsEnabled({ isPassHolder })) {
+        setPendingUnlockDate(dateStr);
+        return;
+      }
       openPassModal('plans', `Unlock past daily archives with the Minty Arcade Pass`);
       return;
     }
 
     onSelectDate(dateStr);
     onClose();
+  };
+
+  const handleWatchAdUnlockDate = () => {
+    if (!pendingUnlockDate) return;
+    const targetDate = pendingUnlockDate;
+    showRewardedAd({
+      name: `${gameSlug}_archive_unlock`,
+      isPassHolder,
+      onReward: () => {
+        unlockArchiveDate(gameSlug, targetDate);
+        setPendingUnlockDate(null);
+        onSelectDate(targetDate);
+        onClose();
+      },
+      onDismiss: () => {
+        setPendingUnlockDate(null);
+      },
+      onUnavailable: () => {
+        setPendingUnlockDate(null);
+        openPassModal('plans', 'Unlock the full daily puzzle archive with the Minty Arcade Pass');
+      },
+    });
   };
 
   return (
@@ -189,6 +223,7 @@ export function GameArchivePicker({
             const isFuture = dateStr > todayKey;
             const completedRecord = archiveHistory[dateStr];
             const isCompleted = Boolean(completedRecord);
+            const isAdUnlocked = isArchiveDateUnlocked(gameSlug, dateStr);
 
             if (isFuture) {
               return (
@@ -208,8 +243,12 @@ export function GameArchivePicker({
                 className={`relative w-full h-9 rounded-xl flex flex-col items-center justify-center text-[11px] font-mono font-bold transition-all active:scale-95 ${
                   isToday
                     ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-400/20'
+                    : pendingUnlockDate === dateStr
+                    ? 'bg-sky-500/25 border border-sky-400 text-sky-200'
                     : isCompleted
                     ? 'bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/50'
+                    : isAdUnlocked
+                    ? 'bg-sky-950/40 border border-sky-500/40 text-sky-300 hover:bg-sky-900/50'
                     : 'bg-slate-900/80 border border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
                 }`}
               >
@@ -217,7 +256,7 @@ export function GameArchivePicker({
                 {isCompleted && !isToday && (
                   <Check className="w-2.5 h-2.5 text-emerald-400 stroke-[3]" />
                 )}
-                {!isPassHolder && !isDevSite() && !isToday && !isCompleted && (
+                {!isPassHolder && !isDevSite() && !isToday && !isCompleted && !isAdUnlocked && (
                   <Lock className="w-2.5 h-2.5 text-slate-500" />
                 )}
               </button>
@@ -225,8 +264,41 @@ export function GameArchivePicker({
           })}
         </div>
 
+        {/* Single-Day Rewarded Ad Unlock Option (when H5 Ads is enabled) */}
+        {pendingUnlockDate && !isPassHolder && (
+          <div className="mt-4 p-3 rounded-2xl bg-sky-500/10 border border-sky-400/40 space-y-2">
+            <div className="text-[11px] font-bold text-white flex items-center justify-between">
+              <span>Unlock {pendingUnlockDate}</span>
+              <button
+                type="button"
+                onClick={() => setPendingUnlockDate(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleWatchAdUnlockDate}
+                className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                <span>Watch Short Ad</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openPassModal('plans', 'Unlock the full daily puzzle archive')}
+                className="py-2 px-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 font-black text-[10px] uppercase tracking-wider"
+              >
+                Arcade Pass
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Teaser Footer if free user */}
-        {!isPassHolder && !isDevSite() && (
+        {!pendingUnlockDate && !isPassHolder && !isDevSite() && (
           <div className="mt-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />

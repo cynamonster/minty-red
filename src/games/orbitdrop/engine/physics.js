@@ -1279,7 +1279,8 @@ export function renderSlingshotAim(
   trajectory,
   launchVel,
   theme = null,
-  dragOrigin = null
+  dragOrigin = null,
+  isTelemetryScan = false
 ) {
   if (!launcherPos || !dragPos) return;
   ctx.save();
@@ -1383,8 +1384,10 @@ export function renderSlingshotAim(
     ctx.fill();
 
     // Crisp Angle & Power Telemetry Pill (flips opposite the pull band so it never overlaps the elastic tether)
-    const labelText = `${launchVel.powerPct ?? Math.round(launchVel.power * 100)}% • ${launchVel.angleDeg ?? 0}°`;
-    const badgeW = 76;
+    const labelText = isTelemetryScan
+      ? `SCAN • ${launchVel.powerPct ?? Math.round(launchVel.power * 100)}% • ${launchVel.angleDeg ?? 0}°`
+      : `${launchVel.powerPct ?? Math.round(launchVel.power * 100)}% • ${launchVel.angleDeg ?? 0}°`;
+    const badgeW = isTelemetryScan ? 112 : 76;
     const badgeH = 18;
     const badgeX = Math.max(badgeW / 2 + 8, Math.min(CANVAS_WIDTH - badgeW / 2 - 8, lx));
     const pullingDown = py >= ly;
@@ -1393,10 +1396,10 @@ export function renderSlingshotAim(
 
     ctx.save();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(7, 9, 14, 0.85)';
-    ctx.strokeStyle = probeColor;
-    ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 1;
+    ctx.fillStyle = isTelemetryScan ? 'rgba(24, 18, 6, 0.92)' : 'rgba(7, 9, 14, 0.85)';
+    ctx.strokeStyle = isTelemetryScan ? '#fbbf24' : probeColor;
+    ctx.globalAlpha = 0.94;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
       ctx.roundRect(badgeX - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 6);
@@ -1407,35 +1410,38 @@ export function renderSlingshotAim(
     ctx.stroke();
 
     ctx.font = '700 9.5px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = isTelemetryScan ? '#fde68a' : '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(labelText, badgeX, badgeY + 0.5);
     ctx.restore();
   }
 
-  // 3. Shortened Predictive Orbital Trajectory Arc
+  // 3. Predictive Orbital Trajectory Arc (Standard or Extended 2.5x Golden Telemetry Scan)
   if (trajectory && trajectory.points && trajectory.points.length > 1) {
     const pts = trajectory.points;
     const hasCollision = trajectory.collision;
+    const dotRadius = isTelemetryScan ? 2.4 : 2.2;
+    const arcColor = isTelemetryScan ? '#fbbf24' : probeColor;
+    const arcShadow = isTelemetryScan ? '#f59e0b' : shadowColor;
 
     for (let i = 1; i < pts.length; i++) {
       const p = pts[i];
       const progress = i / pts.length;
-      const alpha = Math.max(0.15, 0.95 - progress * 0.7);
+      const alpha = Math.max(0.18, 0.95 - progress * 0.68);
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, dotRadius, 0, Math.PI * 2);
 
       if (hasCollision && hasCollision.type === 'planet' && i >= pts.length - 2) {
         ctx.fillStyle = `rgba(244, 63, 94, ${alpha})`;
         ctx.shadowColor = '#f43f5e';
         ctx.shadowBlur = 8;
       } else {
-        ctx.fillStyle = probeColor;
+        ctx.fillStyle = arcColor;
         ctx.globalAlpha = alpha;
-        ctx.shadowColor = shadowColor;
-        ctx.shadowBlur = 4;
+        ctx.shadowColor = arcShadow;
+        ctx.shadowBlur = isTelemetryScan ? 6 : 4;
       }
       ctx.fill();
       ctx.globalAlpha = 1.0;

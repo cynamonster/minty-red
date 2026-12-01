@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useArcadePass } from '../context/ArcadePassContext';
+import { trackMonetizationEvent } from '../analytics/analyticsService';
 import {
   Trophy,
   Check,
@@ -48,7 +49,13 @@ export function ArcadePassModal() {
     setMemberSubView('overview');
     setErrorMsg('');
     setRestoreSuccess(false);
-  }, [modalInitialTab, isModalOpen, isPassHolder]);
+    if (isModalOpen) {
+      trackMonetizationEvent('pass_modal_open', {
+        is_pass_holder: isPassHolder,
+        reason: triggerReason || 'direct',
+      });
+    }
+  }, [modalInitialTab, isModalOpen, isPassHolder, triggerReason]);
 
   // Handle escape key to close modal
   React.useEffect(() => {
@@ -67,6 +74,7 @@ export function ArcadePassModal() {
   const handleCheckout = async () => {
     setLoading(true);
     setErrorMsg('');
+    trackMonetizationEvent('pass_checkout_click', { plan: 'annual', reason: triggerReason || 'direct' });
     try {
       const res = await fetch('/api/pass/checkout', {
         method: 'POST',
@@ -474,9 +482,15 @@ export function ArcadePassModal() {
                   </div>
                   <div className="flex items-center gap-2.5 text-slate-200 font-medium">
                     <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-3.5 h-3.5 stroke-[2.5]" />
+                    </div>
+                    <span><strong>All Themes &amp; Telemetry Scans</strong>: Instant skins &amp; extended arcs</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 text-slate-200 font-medium">
+                    <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                       <WifiOff className="w-3.5 h-3.5 stroke-[2.5]" />
                     </div>
-                    <span><strong>Offline Access</strong>: Play on flights & subways</span>
+                    <span><strong>Offline Access</strong>: Play on flights &amp; subways</span>
                   </div>
                 </div>
 

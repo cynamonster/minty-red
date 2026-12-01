@@ -4,7 +4,9 @@
 class SoundEngine {
   constructor() {
     this.ctx = null;
-    this.muted = localStorage.getItem('bobby_sound_muted') === 'true';
+    this.muted =
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem('bobby_sound_muted') === 'true';
   }
 
   init() {

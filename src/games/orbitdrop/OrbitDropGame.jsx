@@ -40,10 +40,23 @@ import {
   getGameStats,
   canPlayInfiniteMode,
   incrementDailyInfinitePlays,
+  grantRewardedInfinitePlay,
+  getDailyTelemetryScansUsed,
+  incrementDailyTelemetryScans,
   saveArchiveScore,
-  getArchiveHistory,
 } from '../../shared/storage/playerStorage';
-import { trackGameStart, trackEvent } from '../../shared/analytics/analyticsService';
+import {
+  isH5AdsEnabled,
+  initH5Ads,
+  showRewardedAd,
+  showInterstitialAd,
+  evaluateWarpCheckpointEligibility,
+} from '../../shared/ads/h5AdsService';
+import {
+  trackGameStart,
+  trackEvent,
+  trackMonetizationEvent,
+} from '../../shared/analytics/analyticsService';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { isDevSite } from '../../shared/utils/environment';
@@ -72,6 +85,8 @@ import {
   Crown,
   Image as ImageIcon,
   Globe,
+  Radar,
+  Play,
 } from 'lucide-react';
 
 const TOTAL_MISSIONS = 5;
@@ -249,12 +264,32 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const [isResetGlowing, setIsResetGlowing] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
   const [dailyGlobalStats, setDailyGlobalStats] = useState(null);
+  const [telemetryScanActive, setTelemetryScanActive] = useState(false);
+  const [freeScansUsedToday, setFreeScansUsedToday] = useState(() =>
+    getDailyTelemetryScansUsed('orbitdrop')
+  );
+  const [showInfiniteGateModal, setShowInfiniteGateModal] = useState(false);
+  const [warpCheckpoint, setWarpCheckpoint] = useState(null);
+  const [checkpointNotice, setCheckpointNotice] = useState(false);
 
   // Canvas & animation refs
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
   const probeStateRef = useRef(null);
   const infiniteRunSeedRef = useRef(Math.floor(Date.now() % 1000000000));
+  const telemetryScanActiveRef = useRef(false);
+  telemetryScanActiveRef.current = telemetryScanActive;
+  const isFirstSessionRef = useRef((stats.gamesPlayed || 0) === 0);
+  const interstitialSchedulerRef = useRef({
+    runStartAt: Date.now(),
+    adsShownInRun: 0,
+    lastInterstitialAt: 0,
+    lastRewardedAt: 0,
+    deferredFromStruggle: false,
+    deferredSectorsCount: 0,
+  });
+  const warpCheckpointTimerRef = useRef(null);
+  const checkpointNoticeTimerRef = useRef(null);
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef(null);
   const dragCurrentRef = useRef(null);
@@ -386,6 +421,23 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       }
 
       setDailyGlobalStats(null);
+      setTelemetryScanActive(false);
+      telemetryScanActiveRef.current = false;
+      setWarpCheckpoint(null);
+      setCheckpointNotice(false);
+      clearTimeout(warpCheckpointTimerRef.current);
+      clearTimeout(checkpointNoticeTimerRef.current);
+
+      if (chosenMode === 'infinite') {
+        interstitialSchedulerRef.current = {
+          runStartAt: Date.now(),
+          adsShownInRun: 0,
+          lastInterstitialAt: 0,
+          lastRewardedAt: 0,
+          deferredFromStruggle: false,
+          deferredSectorsCount: 0,
+        };
+      }
 
       setMode(chosenMode);
       modeRef.current = chosenMode;
@@ -408,6 +460,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       setIsResetGlowing(false);
       isResetGlowingRef.current = false;
       hasFlightTimedOutRef.current = false;
+      setTelemetryScanActive(false);
+      telemetryScanActiveRef.current = false;
       lastShotRef.current = null;
       activeLaunchMetaRef.current = null;
       screenShakeRef.current = 0;
@@ -446,12 +500,16 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     []
   );
 
-  // Launch Infinite Sectors mode (properly enforcing free-tier limit + Arcade Pass modal)
+  // Launch Infinite Sectors mode (free daily run -> Rewarded Ad choice when H5 enabled -> Arcade Pass)
   const handleLaunchInfinite = useCallback(() => {
     soundEngine.playTap();
     if (!isUnlimitedMode && !isPassHolder && !isDevMode) {
       const check = canPlayInfiniteMode('orbitdrop', isPassHolder);
       if (!check.allowed) {
+        if (isH5AdsEnabled({ isPassHolder, isStandalone: isUnlimitedMode })) {
+          setShowInfiniteGateModal(true);
+          return;
+        }
         openPassModal(
           'plans',
           "You've used today's free Infinite run. Unlock unlimited Infinite play, archives & all themes with the Arcade Pass."
@@ -462,6 +520,85 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     }
     initGameSession('infinite');
   }, [isUnlimitedMode, isPassHolder, isDevMode, openPassModal, initGameSession]);
+
+  // Watch a voluntary Rewarded Ad for +1 Extra Infinite Run
+  const handleWatchAdForInfinite = useCallback(() => {
+    setShowInfiniteGateModal(false);
+    showRewardedAd({
+      name: 'orbitdrop_extra_infinite',
+      isPassHolder,
+      isStandalone: isUnlimitedMode,
+      onReward: () => {
+        grantRewardedInfinitePlay('orbitdrop');
+        interstitialSchedulerRef.current.lastRewardedAt = Date.now();
+        incrementDailyInfinitePlays('orbitdrop');
+        initGameSession('infinite');
+      },
+      onUnavailable: () => {
+        openPassModal(
+          'plans',
+          'Unlock unlimited Infinite runs & ad-free play with the Minty Arcade Pass.'
+        );
+      },
+    });
+  }, [isPassHolder, isUnlimitedMode, initGameSession, openPassModal]);
+
+  // Activate Telemetry Scan (2.5x extended trajectory preview for next shot; unlocked only after 2+ tries)
+  const handleRequestTelemetryScan = useCallback(() => {
+    if (telemetryScanActiveRef.current) return;
+    soundEngine.playTap();
+
+    const activateScan = (source) => {
+      setTelemetryScanActive(true);
+      telemetryScanActiveRef.current = true;
+      soundEngine.playOrbitBonus();
+      setStatusBanner({
+        text: 'Telemetry Scan active — 2.5× arc preview on next shot',
+        type: 'info',
+      });
+      trackMonetizationEvent('telemetry_scan_used', { mode: modeRef.current, source });
+    };
+
+    // Pass holders & dev/standalone get unlimited Telemetry Scans
+    if (isPassHolder || isUnlimitedMode || isDevMode) {
+      activateScan(isPassHolder ? 'pass' : 'unlimited');
+      return;
+    }
+
+    // Free users get 1 free daily sample scan so they experience it before H5 ads / Pass
+    const usedToday = getDailyTelemetryScansUsed('orbitdrop');
+    if (usedToday < 1) {
+      const nextCount = incrementDailyTelemetryScans('orbitdrop');
+      setFreeScansUsedToday(nextCount);
+      activateScan('free_daily_sample');
+      return;
+    }
+
+    // Additional scans: opt-in Rewarded Ad when H5 Ads is active, else Arcade Pass upsell
+    if (isH5AdsEnabled({ isPassHolder, isStandalone: isUnlimitedMode })) {
+      showRewardedAd({
+        name: 'orbitdrop_telemetry_scan',
+        isPassHolder,
+        isStandalone: isUnlimitedMode,
+        onReward: () => {
+          interstitialSchedulerRef.current.lastRewardedAt = Date.now();
+          activateScan('rewarded_ad');
+        },
+        onUnavailable: () => {
+          openPassModal(
+            'plans',
+            "You've used today's free Telemetry Scan. Unlock unlimited Telemetry Scans & ad-free play with the Arcade Pass."
+          );
+        },
+      });
+      return;
+    }
+
+    openPassModal(
+      'plans',
+      "You've used today's free Telemetry Scan. Unlock unlimited Telemetry Scans & ad-free play with the Arcade Pass."
+    );
+  }, [isPassHolder, isUnlimitedMode, isDevMode, openPassModal]);
 
   // Launch Daily Expedition (or open completed scorecard if locked)
   const handleLaunchDaily = useCallback(
@@ -512,6 +649,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     }
   }, [challengeCode, activeChallenge?.seed, initGameSession]);
 
+  // Initialize H5 Games Ads safely on mount (no-op unless VITE_H5_ADS_ENABLED=true or ?h5test=true)
+  useEffect(() => {
+    initH5Ads();
+  }, []);
+
   // Sync unlocks from existing stats on mount
   useEffect(() => {
     const bestStreak = Math.max(stats.currentStreak || 0, stats.maxStreak || 0);
@@ -525,6 +667,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       setIsResetGlowing(false);
       isResetGlowingRef.current = false;
       hasFlightTimedOutRef.current = false;
+      setTelemetryScanActive(false);
+      telemetryScanActiveRef.current = false;
       lastShotRef.current = null;
       activeLaunchMetaRef.current = null;
       probeStateRef.current = {
@@ -557,6 +701,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       clearTimeout(flightTimeoutRef.current);
       clearTimeout(resetTimerRef.current);
       clearTimeout(unlockToastTimerRef.current);
+      clearTimeout(warpCheckpointTimerRef.current);
+      clearTimeout(checkpointNoticeTimerRef.current);
     };
   }, []);
 
@@ -847,20 +993,66 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
       resetTimerRef.current = setTimeout(() => {
         if (modeRef.current === 'infinite') {
-          setCurrentMissionIdx((idx) => {
-            const nextIdx = idx + 1;
-            setMissionsList((prev) => {
-              const updated = [...prev];
-              if (!updated[nextIdx]) {
-                updated.push(
-                  generateProceduralInfiniteMission(nextIdx, infiniteRunSeedRef.current)
-                );
-              }
-              missionsListRef.current = updated;
-              return updated;
+          const advanceInfiniteSector = () => {
+            setCurrentMissionIdx((idx) => {
+              const nextIdx = idx + 1;
+              setMissionsList((prev) => {
+                const updated = [...prev];
+                if (!updated[nextIdx]) {
+                  updated.push(
+                    generateProceduralInfiniteMission(nextIdx, infiniteRunSeedRef.current)
+                  );
+                }
+                missionsListRef.current = updated;
+                return updated;
+              });
+              return nextIdx;
             });
-            return nextIdx;
+          };
+
+          // Evaluate Hook-Then-Cadence + Struggle Deferral Warp Checkpoint
+          const h5Active = isH5AdsEnabled({
+            isPassHolder,
+            isStandalone: isUnlimitedMode,
           });
+          const evaluation = evaluateWarpCheckpointEligibility(
+            interstitialSchedulerRef.current,
+            {
+              now: Date.now(),
+              mode: 'infinite',
+              isFirstSession: isFirstSessionRef.current,
+              isPassHolder,
+              isStandalone: isUnlimitedMode,
+              h5Enabled: h5Active,
+              sectorsCleared: currentCompleted,
+              attemptsOnClearedSector: attempts,
+            }
+          );
+          interstitialSchedulerRef.current = evaluation.nextState;
+
+          if (evaluation.eligible) {
+            setWarpCheckpoint({ nextSectorNumber: currentCompleted + 1 });
+            clearTimeout(warpCheckpointTimerRef.current);
+            warpCheckpointTimerRef.current = setTimeout(() => {
+              showInterstitialAd({
+                name: 'orbitdrop_warp_checkpoint',
+                type: 'next',
+                isPassHolder,
+                isStandalone: isUnlimitedMode,
+                onDone: () => {
+                  setWarpCheckpoint(null);
+                  advanceInfiniteSector();
+                  setCheckpointNotice(true);
+                  clearTimeout(checkpointNoticeTimerRef.current);
+                  checkpointNoticeTimerRef.current = setTimeout(() => {
+                    setCheckpointNotice(false);
+                  }, 6000);
+                },
+              });
+            }, 850);
+          } else {
+            advanceInfiniteSector();
+          }
         } else {
           setCurrentMissionIdx((idx) => {
             if (idx + 1 >= TOTAL_MISSIONS || idx + 1 >= missionsListRef.current.length) {
@@ -872,7 +1064,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         }
       }, 1050);
     },
-    [stats.currentStreak, stats.maxStreak, checkThemeUnlocks, finishGameSession]
+    [stats.currentStreak, stats.maxStreak, checkThemeUnlocks, finishGameSession, isPassHolder, isUnlimitedMode]
   );
 
   // Handle crash into planet (unlimited lives - saves ghost trail & resets probe)
@@ -1186,15 +1378,16 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         );
 
         let trajectory = null;
+        const isScan = telemetryScanActiveRef.current;
         if (launchVel.active) {
           trajectory = calculateTrajectory(
             mission.launcher,
             { x: launchVel.vx, y: launchVel.vy },
             mission.planets,
             null,
-            22,
+            isScan ? 68 : 22,
             1.0,
-            150,
+            isScan ? 360 : 150,
             { wormholes: mission.wormholes }
           );
         }
@@ -1206,7 +1399,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
           trajectory,
           launchVel,
           currentThemeRef.current,
-          dragStartRef.current
+          dragStartRef.current,
+          isScan
         );
       }
 
@@ -1383,6 +1577,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
     if (launchVel.active && launchVel.power > 0.08) {
       soundEngine.playProbeLaunch(launchVel.power);
+      // Consume Telemetry Scan on probe launch
+      if (telemetryScanActiveRef.current) {
+        setTelemetryScanActive(false);
+        telemetryScanActiveRef.current = false;
+      }
       setTotalProbesUsed((p) => p + 1);
       totalProbesUsedRef.current += 1;
       setMissionAttempts((a) => a + 1);
@@ -2041,20 +2240,76 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
                 )}
               </div>
 
-              {/* Manual Abort/Reset Button (glows promptly on substantial off-screen escape) */}
-              <button
-                type="button"
-                onClick={handleAbortFlight}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 ${
-                  isResetGlowing
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.55)] animate-pulse hover:bg-amber-500/30 hover:text-amber-200'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                <RotateCcw className={`w-3.5 h-3.5 ${isResetGlowing ? 'text-amber-400' : ''}`} />
-                <span>Reset Probe</span>
-              </button>
+              {/* Controls Right: Optional Telemetry Scan (after 2+ tries) + Reset Probe */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {missionAttempts >= 2 && (
+                  <button
+                    type="button"
+                    onClick={handleRequestTelemetryScan}
+                    disabled={telemetryScanActive}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap flex items-center gap-1 transition-all active:scale-95 ${
+                      telemetryScanActive
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/60 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                        : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/35 hover:border-amber-400/60'
+                    }`}
+                    title={
+                      isPassHolder || isUnlimitedMode || freeScansUsedToday < 1
+                        ? 'Preview 2.5× extended trajectory for next shot'
+                        : 'Unlock extended 2.5× trajectory scan'
+                    }
+                  >
+                    <Radar className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {telemetryScanActive
+                        ? '2.5× Ready'
+                        : !isPassHolder && !isUnlimitedMode && !isDevMode && freeScansUsedToday < 1
+                        ? 'Free Scan'
+                        : 'Scan Arc'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleAbortFlight}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap flex items-center gap-1 transition-all active:scale-95 ${
+                    isResetGlowing
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.55)] animate-pulse hover:bg-amber-500/30 hover:text-amber-200'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 shrink-0 ${isResetGlowing ? 'text-amber-400' : ''}`} />
+                  <span>{missionAttempts >= 2 ? 'Reset' : 'Reset Probe'}</span>
+                </button>
+              </div>
             </div>
+
+            {/* Post-Warp Checkpoint Subtle Note */}
+            {checkpointNotice && !isPassHolder && (
+              <div className="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400 animate-in fade-in duration-200">
+                <span className="truncate">
+                  Checkpoint cleared ·{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCheckpointNotice(false);
+                      openPassModal('plans', 'Arcade Pass skips Warp Checkpoints permanently & removes all ads.');
+                    }}
+                    className="text-amber-300 hover:text-amber-200 underline underline-offset-2 font-semibold"
+                  >
+                    Arcade Pass skips checkpoints permanently
+                  </button>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCheckpointNotice(false)}
+                  className="text-slate-500 hover:text-white shrink-0"
+                  aria-label="Dismiss"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
 
             {/* Subtle Mission Brief Line */}
             {activeMission?.brief && (
@@ -2424,9 +2679,9 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               </button>
             )}
 
-            {/* Ad-Safe Game Over Banner */}
+            {/* Ad-Safe Higher-Yield Game Over Rectangle Ad */}
             <div className="pt-0.5">
-              <AdBanner game="orbitdrop" onSelectGame={onSelectGame} />
+              <AdBanner game="orbitdrop" format="rectangle" onSelectGame={onSelectGame} />
             </div>
 
             {/* Cross-Game Portfolio Retention */}
@@ -2598,6 +2853,82 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             >
               Done
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Intentional "Warp Checkpoint" Milestone Framing Overlay (Infinite Mode) */}
+      {warpCheckpoint && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#060810]/90 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="w-full max-w-xs rounded-3xl bg-slate-950/95 border border-sky-500/40 p-6 text-center space-y-3 shadow-2xl">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-400 mx-auto">
+              <Orbit className="w-6 h-6 animate-spin" style={{ animationDuration: '3s' }} />
+            </div>
+            <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-sky-400">
+              Warp Checkpoint
+            </div>
+            <h3 className="text-lg font-black text-white tracking-tight">
+              Entering Deep Space
+            </h3>
+            <p className="text-xs text-slate-400">
+              Recalibrating gravity wells for Sector {warpCheckpoint.nextSectorNumber}...
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Extra Infinite Run Choice Modal (Rewarded Ad vs Arcade Pass when H5 Ads active) */}
+      {showInfiniteGateModal && (
+        <div
+          onClick={() => setShowInfiniteGateModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#0c101a] border border-slate-800 p-5 space-y-4 shadow-2xl text-center"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400">
+                Infinite Sectors
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowInfiniteGateModal(false)}
+                className="p-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-black text-white">Continue Into Deep Space?</h3>
+              <p className="text-xs text-slate-400">
+                You&apos;ve used today&apos;s free Infinite run. Watch a short ad for another run, or unlock unlimited play forever.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleWatchAdForInfinite}
+                className="w-full py-3 px-4 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Watch Short Ad (+1 Infinite Run)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInfiniteGateModal(false);
+                  openPassModal(
+                    'plans',
+                    'Unlock unlimited Infinite play, ad-free gaming, archives & all 7 themes.'
+                  );
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              >
+                <Crown className="w-4 h-4 text-amber-400" />
+                <span>Go Unlimited &amp; Ad-Free ($9.99/yr Pass)</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -161,3 +161,68 @@ export function saveArchiveScore(gameSlug, dateKey, score) {
   } catch {}
   return history;
 }
+
+/**
+ * Grant +1 bonus Infinite run for today (earned via verified Rewarded Ad).
+ */
+export function grantRewardedInfinitePlay(gameSlug) {
+  const today = getTodayKey();
+  const current = getDailyInfinitePlays(gameSlug);
+  const nextCount = Math.max(0, current - 1);
+  try {
+    localStorage.setItem(`minty_infinite_${gameSlug}`, JSON.stringify({ date: today, count: nextCount }));
+  } catch {}
+  return nextCount;
+}
+
+/**
+ * Daily Telemetry Scan usage counter (free users get 1 free daily sample; Pass holders get unlimited).
+ */
+export function getDailyTelemetryScansUsed(gameSlug) {
+  const today = getTodayKey();
+  try {
+    const raw = localStorage.getItem(`minty_telemetry_scans_${gameSlug}`);
+    if (!raw) return 0;
+    const data = JSON.parse(raw);
+    return data?.date === today ? data.count || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementDailyTelemetryScans(gameSlug) {
+  const today = getTodayKey();
+  const count = getDailyTelemetryScansUsed(gameSlug) + 1;
+  try {
+    localStorage.setItem(`minty_telemetry_scans_${gameSlug}`, JSON.stringify({ date: today, count }));
+  } catch {}
+  return count;
+}
+
+/**
+ * Single-day past archive unlocks (earned via voluntary Rewarded Ad).
+ */
+export function getUnlockedArchiveDates(gameSlug) {
+  try {
+    const raw = localStorage.getItem(`minty_archive_unlocked_${gameSlug}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isArchiveDateUnlocked(gameSlug, dateKey) {
+  return getUnlockedArchiveDates(gameSlug).includes(dateKey);
+}
+
+export function unlockArchiveDate(gameSlug, dateKey) {
+  const current = new Set(getUnlockedArchiveDates(gameSlug));
+  current.add(dateKey);
+  const next = Array.from(current);
+  try {
+    localStorage.setItem(`minty_archive_unlocked_${gameSlug}`, JSON.stringify(next));
+  } catch {}
+  return next;
+}

@@ -219,6 +219,26 @@ export function trackAdblockStatus(isBlocked) {
 }
 
 /**
+ * Track ad display, fill, fallback, rewarded, and interstitial lifecycle events
+ */
+export function trackAdEvent(action, details = {}) {
+  trackEvent(action, {
+    category: 'ads',
+    ...details,
+  });
+}
+
+/**
+ * Track Arcade Pass and monetization conversion funnel events
+ */
+export function trackMonetizationEvent(action, details = {}) {
+  trackEvent(action, {
+    category: 'monetization',
+    ...details,
+  });
+}
+
+/**
  * Summary stats for the Studio Dashboard (/dash)
  */
 export function getAnalyticsSummary() {

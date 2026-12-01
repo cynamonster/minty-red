@@ -12,6 +12,7 @@ import {
   isAdSenseBlocked,
 } from '../ads/adLoader';
 import { isDevSite, shouldHideAds } from '../utils/environment';
+import { trackAdEvent } from '../analytics/analyticsService';
 import {
   Swords,
   Orbit,
@@ -77,6 +78,7 @@ export function AdBanner({
     loadAdSenseScript(ADSENSE_CLIENT_ID).then((success) => {
       if (isMounted && success) {
         setAdSenseReady(true);
+        trackAdEvent('ad_slot_attempt', { game, format });
         // Wait for DOM layout then push
         requestAnimationFrame(() => {
           if (!pushedRef.current) {
@@ -85,6 +87,7 @@ export function AdBanner({
           }
         });
       } else if (isMounted) {
+        trackAdEvent('ad_slot_fallback', { game, format, reason: 'script_blocked' });
         setAdSenseFailed(true);
       }
     });
@@ -92,7 +95,7 @@ export function AdBanner({
     return () => {
       isMounted = false;
     };
-  }, [canAttemptAdSense]);
+  }, [canAttemptAdSense, game, format]);
 
   // Monitor AdSense status to gracefully fallback to house ad if unfilled
   useEffect(() => {
@@ -100,10 +103,14 @@ export function AdBanner({
 
     const ins = insRef.current;
 
-    // Check if AdSense already set status to unfilled
-    if (ins.getAttribute('data-ad-status') === 'unfilled') {
+    // Check if AdSense already set status to unfilled or filled
+    const initialStatus = ins.getAttribute('data-ad-status');
+    if (initialStatus === 'unfilled') {
+      trackAdEvent('ad_slot_fallback', { game, format, reason: 'unfilled' });
       setAdSenseFailed(true);
       return;
+    } else if (initialStatus === 'filled') {
+      trackAdEvent('ad_slot_filled', { game, format });
     }
 
     const observer = new MutationObserver((mutations) => {
@@ -111,7 +118,10 @@ export function AdBanner({
         if (mutation.attributeName === 'data-ad-status') {
           const status = ins.getAttribute('data-ad-status');
           if (status === 'unfilled') {
+            trackAdEvent('ad_slot_fallback', { game, format, reason: 'unfilled' });
             setAdSenseFailed(true);
+          } else if (status === 'filled') {
+            trackAdEvent('ad_slot_filled', { game, format });
           }
         }
       }
@@ -119,22 +129,24 @@ export function AdBanner({
 
     observer.observe(ins, { attributes: true, attributeFilter: ['data-ad-status'] });
 
-    // Safety timeout: if after 2.5s AdSense has not populated or is unfilled, show house ad
+    // Safety timeout: wait 6.0s on mobile networks before falling back to house ad
     const timer = setTimeout(() => {
       const status = ins.getAttribute('data-ad-status');
       if (status === 'unfilled' || (!ins.querySelector('iframe') && status !== 'filled')) {
+        trackAdEvent('ad_slot_fallback', { game, format, reason: 'timeout' });
         setAdSenseFailed(true);
       }
-    }, 2500);
+    }, 6000);
 
     return () => {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [adSenseReady]);
+  }, [adSenseReady, game, format]);
 
   const handleHouseAdClick = (e) => {
     if (!houseAd) return;
+    trackAdEvent('ad_house_click', { from_game: game, to_game: houseAd.gameSlug });
     if (onSelectGame && houseAd.gameSlug) {
       e.preventDefault();
       onSelectGame(houseAd.gameSlug);
@@ -145,7 +157,9 @@ export function AdBanner({
 
   const IconComponent = houseAd && ICON_MAP[houseAd.icon] ? ICON_MAP[houseAd.icon] : Sparkles;
 
-  // Real Google AdSense Banner (when real slot configured, production site, & ad filled)
+  const isRectangle = format === 'rectangle';
+
+  // Real Google AdSense Banner / Responsive Rectangle (when real slot configured, production site, & ad filled)
   if (canAttemptAdSense && adSenseReady && !adSenseFailed) {
     return (
       <aside
@@ -157,14 +171,21 @@ export function AdBanner({
           <span>Sponsored</span>
           <span className="text-[8px] text-slate-600">Ad</span>
         </div>
-        <div className="w-full flex justify-center min-h-[50px] overflow-hidden" ref={adRef}>
+        <div
+          className={`w-full flex justify-center overflow-hidden ${isRectangle ? 'min-h-[100px]' : 'min-h-[50px]'}`}
+          ref={adRef}
+        >
           <ins
             ref={insRef}
             className="adsbygoogle"
-            style={{ display: 'block', minWidth: '300px', width: '100%', height: '50px' }}
+            style={
+              isRectangle
+                ? { display: 'block', minWidth: '300px', width: '100%', minHeight: '100px' }
+                : { display: 'block', minWidth: '300px', width: '100%', height: '50px' }
+            }
             data-ad-client={ADSENSE_CLIENT_ID}
             data-ad-slot={slotId}
-            data-ad-format={format === 'fluid' ? 'fluid' : 'horizontal'}
+            data-ad-format={isRectangle ? 'auto' : format === 'fluid' ? 'fluid' : 'horizontal'}
             data-full-width-responsive="true"
           />
         </div>

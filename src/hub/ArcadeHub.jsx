@@ -473,7 +473,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
           })}
         </section>
 
-        {/* Global Footer Stats & Studio Workbench Link */}
+        {/* Global Footer Stats & Policy Links (AdSense-ready, seamless Pass link) */}
         <footer className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono text-slate-500">
           <div className="flex items-center gap-3">
             <button
@@ -493,6 +493,19 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
                 </>
               )}
             </button>
+            <span className="text-slate-700">·</span>
+            <a
+              href="/privacy.html"
+              className="text-[11px] text-slate-500 hover:text-slate-300 font-sans transition-colors"
+            >
+              Privacy
+            </a>
+            <a
+              href="/terms.html"
+              className="text-[11px] text-slate-500 hover:text-slate-300 font-sans transition-colors"
+            >
+              Terms
+            </a>
           </div>
 
           <span className="flex items-center gap-1 text-slate-400 font-medium">
