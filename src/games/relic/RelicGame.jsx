@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  RELIC_ARTIFACTS,
   ROUNDS_PER_GAME,
   MAX_AXIS_SCORE,
   MAX_GAME_SCORE,
+  loadRelicArtifacts,
+  getCachedRelicArtifacts,
+  resolveRelicImageUrl,
+  preloadDeckImages,
   getDailyDeck,
   getBlitzDeck,
   calculateRelicScore,
@@ -15,6 +18,11 @@ import {
 import { RelicLeafletMap } from './components/RelicLeafletMap';
 import { VaneVaultHero } from './components/VaneVaultHero';
 import { TimelineScrubber } from './components/TimelineScrubber';
+import {
+  VaultCodexModal,
+  getRelicCodex,
+  recordCodexDiscovery,
+} from './components/VaultCodexModal';
 import { calculateDistanceKm } from '../../shared/components/VectorMap';
 import { GameContainer } from '../../shared/components/GameContainer';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
@@ -62,17 +70,10 @@ import {
   Layers,
   Tag,
   History,
+  BookOpen,
 } from 'lucide-react';
 
 const BLITZ_ROUND_SECONDS = 45;
-
-function getRelicImageUrl(url) {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  const base = import.meta.env.BASE_URL || '/';
-  const cleanUrl = url.replace(/^\//, '');
-  return `${base}${cleanUrl}`;
-}
 
 function formatClock(totalSeconds) {
   const safe = Math.max(0, Math.floor(totalSeconds || 0));
@@ -127,6 +128,8 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   const todayPuzzleNum = getRelicPuzzleNumber(todayKey);
 
   const [mode, setMode] = useState('menu'); // 'menu' | 'daily' | 'archive' | 'blitz' | 'challenge' | 'game_over'
+  const [artifactsPool, setArtifactsPool] = useState(() => getCachedRelicArtifacts());
+  const [codex, setCodex] = useState(() => getRelicCodex());
   const [stats, setStats] = useState(() => getGameStats('relic'));
   const [challengeData, setChallengeData] = useState(null);
 
@@ -158,6 +161,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
 
   // Modals & UI feedback
   const [showArchivePicker, setShowArchivePicker] = useState(false);
+  const [showCodexModal, setShowCodexModal] = useState(false);
   const [showBlitzGateModal, setShowBlitzGateModal] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(null);
@@ -166,6 +170,24 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   );
 
   // Mutable refs to prevent stale closures in timers & schedulers
+  const artifactsPoolRef = useRef(artifactsPool);
+  artifactsPoolRef.current = artifactsPool;
+
+  // Lazy-load 365-artifact JSON dataset on mount
+  useEffect(() => {
+    let mounted = true;
+    if (artifactsPoolRef.current.length === 0) {
+      loadRelicArtifacts().then((list) => {
+        if (mounted) {
+          artifactsPoolRef.current = list;
+          setArtifactsPool(list);
+        }
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const timerRef = useRef(null);
   const gameStartTimeRef = useRef(0);
   const totalElapsedSecRef = useRef(0);
@@ -249,6 +271,10 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
     outcome.totalRoundScore = outcome.chronoScore + outcome.geoScore + outcome.resonanceBonusPts;
     outcome.timeExpired = true;
 
+    const { codex: nextCodex, isNewDiscovery } = recordCodexDiscovery(relic, outcome);
+    outcome.isNewDiscovery = isNewDiscovery;
+    setCodex(nextCodex);
+
     setRoundResult(outcome);
     setIsLocked(true);
     isLockedRef.current = true;
@@ -257,15 +283,24 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
 
   // Launch Challenge Mode (exact 5-artifact parity for both Daily and Blitz challenges)
   const startChallenge = useCallback(
-    (decoded) => {
+    async (decoded) => {
       soundEngine.playTap();
+      const pool = artifactsPoolRef.current.length > 0
+        ? artifactsPoolRef.current
+        : await loadRelicArtifacts();
+      if (artifactsPoolRef.current.length === 0) {
+        artifactsPoolRef.current = pool;
+        setArtifactsPool(pool);
+      }
+
       const isDailyChallenge =
         decoded.mode === 'daily' ||
         (!decoded.mode && typeof decoded.seed === 'number' && decoded.seed > 15000 && decoded.seed < 100000);
 
       const resolvedDeck = isDailyChallenge
-        ? getDailyDeck(RELIC_ARTIFACTS, decoded.seed)
-        : getBlitzDeck(RELIC_ARTIFACTS, decoded.seed);
+        ? getDailyDeck(pool, decoded.seed)
+        : getBlitzDeck(pool, decoded.seed);
+      preloadDeckImages(resolvedDeck);
 
       const dateKey = isDailyChallenge ? dayIndexToDateKey(decoded.seed) : null;
       const puzzleNum = isDailyChallenge ? getRelicPuzzleNumber(decoded.seed) : null;
@@ -357,15 +392,23 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   };
 
   // Start Daily Mode (Untimed)
-  const startDaily = () => {
+  const startDaily = async () => {
     if (isDailyLockedToday) {
       openCompletedDailyDebrief();
       return;
     }
     soundEngine.playTap();
     setChallengeData(null);
+    const pool = artifactsPoolRef.current.length > 0
+      ? artifactsPoolRef.current
+      : await loadRelicArtifacts();
+    if (artifactsPoolRef.current.length === 0) {
+      artifactsPoolRef.current = pool;
+      setArtifactsPool(pool);
+    }
     const dayIdx = dateKeyToDayIndex(todayKey);
-    const dailyDeck = getDailyDeck(RELIC_ARTIFACTS, dayIdx);
+    const dailyDeck = getDailyDeck(pool, dayIdx);
+    preloadDeckImages(dailyDeck);
     setRunMeta({
       originMode: 'daily',
       dateKey: todayKey,
@@ -387,15 +430,23 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   };
 
   // Start Archive Date (Untimed)
-  const startArchiveDate = (dateKey) => {
+  const startArchiveDate = async (dateKey) => {
     if (dateKey === todayKey) {
       startDaily();
       return;
     }
     soundEngine.playTap();
     setChallengeData(null);
+    const pool = artifactsPoolRef.current.length > 0
+      ? artifactsPoolRef.current
+      : await loadRelicArtifacts();
+    if (artifactsPoolRef.current.length === 0) {
+      artifactsPoolRef.current = pool;
+      setArtifactsPool(pool);
+    }
     const dayIdx = dateKeyToDayIndex(dateKey);
-    const archiveDeck = getDailyDeck(RELIC_ARTIFACTS, dayIdx);
+    const archiveDeck = getDailyDeck(pool, dayIdx);
+    preloadDeckImages(archiveDeck);
     setRunMeta({
       originMode: 'archive',
       dateKey,
@@ -417,10 +468,18 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   };
 
   // Launch Blitz Session core (45s countdown, deterministic seed for challenge sharing)
-  const beginBlitzSession = useCallback(() => {
+  const beginBlitzSession = useCallback(async () => {
     setChallengeData(null);
+    const pool = artifactsPoolRef.current.length > 0
+      ? artifactsPoolRef.current
+      : await loadRelicArtifacts();
+    if (artifactsPoolRef.current.length === 0) {
+      artifactsPoolRef.current = pool;
+      setArtifactsPool(pool);
+    }
     const blitzSeed = Math.floor(Math.random() * 900000000) + 100000;
-    const blitzDeck = getBlitzDeck(RELIC_ARTIFACTS, blitzSeed);
+    const blitzDeck = getBlitzDeck(pool, blitzSeed);
+    preloadDeckImages(blitzDeck);
     if (!interstitialSchedulerRef.current.runStartAt) {
       interstitialSchedulerRef.current.runStartAt = Date.now();
     }
@@ -555,6 +614,10 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
       exactYear: activeRelic.exactYear,
       distanceKm,
     });
+
+    const { codex: nextCodex, isNewDiscovery } = recordCodexDiscovery(activeRelic, outcome);
+    outcome.isNewDiscovery = isNewDiscovery;
+    setCodex(nextCodex);
 
     setRoundResult(outcome);
     setIsLocked(true);
@@ -733,6 +796,8 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   };
 
   const blitzCheck = canPlayInfiniteMode('relic', isPassHolder);
+  const codexDiscoveredCount = Object.keys(codex || {}).length;
+  const totalArtifactsCount = artifactsPool.length || 365;
 
   // Shared modals rendered across Menu / Gameplay / Debrief
   const sharedModals = (
@@ -744,6 +809,13 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
         onSelectDate={startArchiveDate}
         launchYear={2026}
         launchMonth={10}
+      />
+
+      <VaultCodexModal
+        isOpen={showCodexModal}
+        onClose={() => setShowCodexModal(false)}
+        artifacts={artifactsPool}
+        codex={codex}
       />
 
       {showBlitzGateModal && (
@@ -898,6 +970,22 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                 </span>
               </button>
             </div>
+
+            <button
+              onClick={() => {
+                soundEngine.playTap();
+                setShowCodexModal(true);
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-slate-900/75 border border-slate-800 hover:border-cyan-500/40 text-slate-200 font-bold text-xs tracking-wide uppercase flex items-center justify-between active:scale-[0.98] transition-all"
+            >
+              <span className="flex items-center gap-2">
+                <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Vault Codex</span>
+              </span>
+              <span className="text-[10px] font-mono text-cyan-300 font-bold">
+                {codexDiscoveredCount} / {totalArtifactsCount} Restored
+              </span>
+            </button>
           </div>
 
           {/* Stats Bar */}
@@ -918,6 +1006,31 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
         </div>
 
         <AdBanner game="relic" onSelectGame={onSelectGame} />
+
+        {/* Below-the-Fold Editorial & SEO Section (Zero impact on above-the-fold play flow) */}
+        <section
+          aria-label="About R.E.L.I.C."
+          className="w-full mt-4 pt-3 border-t border-slate-800/70 text-left"
+        >
+          <details className="group rounded-xl bg-slate-900/50 border border-slate-800/80 px-3 py-2.5 text-xs text-slate-400">
+            <summary className="cursor-pointer list-none flex items-center justify-between text-[11px] font-mono font-bold text-slate-300 uppercase tracking-wider">
+              <span>About R.E.L.I.C. &amp; How to Play</span>
+              <ChevronRight className="w-3.5 h-3.5 text-cyan-400 transition-transform group-open:rotate-90" />
+            </summary>
+            <div className="mt-2.5 space-y-2 text-[11px] leading-relaxed text-slate-400">
+              <p>
+                <strong className="text-slate-200">R.E.L.I.C.</strong> is a free daily archaeology and ancient history guessing game featuring {totalArtifactsCount} real public-domain museum artifacts spanning 3000 BCE to 1900 CE across every major world civilization.
+              </p>
+              <p>
+                Each daily puzzle presents 5 curated treasures from distinct world regions with observable physical lab specs—object type, dimensions, and material—without giving away the culture or country. Drop a pin on the interactive world map, dial in the creation year on the chronological scrubber, and earn up to 5,000 points per artifact (including a +1,000 Temporal Resonance Bonus for nailing both place and era).
+              </p>
+              <p>
+                Play the untimed <strong className="text-slate-200">Daily Mission</strong> to build your streak and restore all {totalArtifactsCount} artifacts into your <strong className="text-slate-200">Vault Codex</strong>, test your reflexes in 45-second <strong className="text-slate-200">Blitz Mode</strong>, or challenge friends to beat your score on the exact same 5 relics.
+              </p>
+            </div>
+          </details>
+        </section>
+
         {sharedModals}
       </GameContainer>
     );
@@ -995,7 +1108,14 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                     <span title="Year Accuracy">⏳{h.result.chronoEmoji || h.result.emoji}</span>
                   </div>
                   <div className="truncate">
-                    <div className="text-xs font-bold text-white truncate">{h.relic.name}</div>
+                    <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                      <span className="truncate">{h.relic.name}</span>
+                      {h.result.isNewDiscovery && (
+                        <span className="shrink-0 px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/40 text-[8px] font-mono font-bold text-emerald-300 uppercase">
+                          NEW
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] text-slate-400 font-mono truncate">
                       {formatYear(h.relic.exactYear)} •{' '}
                       {h.result.distanceKm !== null
@@ -1042,13 +1162,13 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
               <span>Challenge a Friend (Same 5 Relics)</span>
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 onClick={handleLaunchBlitz}
-                className="py-2.5 px-3 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-amber-400/50 text-slate-200 font-bold text-xs uppercase flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                className="py-2.5 px-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-amber-400/50 text-slate-200 font-bold text-[11px] uppercase flex items-center justify-center gap-1 active:scale-[0.98] transition-all"
               >
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>Play Blitz</span>
+                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Blitz</span>
               </button>
 
               <button
@@ -1056,10 +1176,21 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                   soundEngine.playTap();
                   setShowArchivePicker(true);
                 }}
-                className="py-2.5 px-3 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-cyan-400/50 text-slate-200 font-bold text-xs uppercase flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                className="py-2.5 px-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-cyan-400/50 text-slate-200 font-bold text-[11px] uppercase flex items-center justify-center gap-1 active:scale-[0.98] transition-all"
               >
-                <History className="w-3.5 h-3.5 text-cyan-400" />
+                <History className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <span>Archive</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  soundEngine.playTap();
+                  setShowCodexModal(true);
+                }}
+                className="py-2.5 px-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-emerald-400/50 text-slate-200 font-bold text-[11px] uppercase flex items-center justify-center gap-1 active:scale-[0.98] transition-all"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{codexDiscoveredCount}/{totalArtifactsCount}</span>
               </button>
             </div>
           </div>
@@ -1191,7 +1322,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-slate-950/35 pointer-events-none z-10" />
 
             <img
-              src={getRelicImageUrl(activeRelic.imageUrl)}
+              src={resolveRelicImageUrl(activeRelic)}
               alt={isLocked ? activeRelic.name : `Unidentified ${activeRelic.objectType}`}
               className="w-full h-full object-contain bg-black group-hover:scale-105 transition-transform duration-300"
               loading="eager"
@@ -1277,9 +1408,16 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
             <div className="space-y-2">
               <div className="p-2.5 rounded-xl bg-slate-900 border border-cyan-500/40 text-left">
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[11px] font-bold text-white truncate">
-                    {activeRelic.name}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[11px] font-bold text-white truncate">
+                      {activeRelic.name}
+                    </span>
+                    {roundResult.isNewDiscovery && (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[8px] font-mono font-bold text-emerald-300 uppercase">
+                        New to Codex
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs font-mono font-black text-cyan-300 shrink-0">
                     +{roundResult.totalRoundScore.toLocaleString()} PTS
                   </span>
@@ -1376,7 +1514,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
             <div className="flex-1 overflow-y-auto py-2.5 flex flex-col items-center min-h-0">
               <div className="w-full max-h-[42vh] rounded-xl overflow-hidden border border-cyan-500/30 bg-black flex items-center justify-center mb-3 flex-shrink-0">
                 <img
-                  src={getRelicImageUrl(activeRelic.imageUrl)}
+                  src={resolveRelicImageUrl(activeRelic)}
                   alt={isLocked ? activeRelic.name : activeRelic.objectType}
                   className="w-full h-auto max-h-[42vh] object-contain"
                   referrerPolicy="no-referrer"

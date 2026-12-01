@@ -6,9 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/prerender-og-routes.js",
+    "build:itch:bearings": "vite build --config vite.bearings.config.js && rm -rf build-itch-bearings bearings-itch-io.zip && mkdir -p build-itch-bearings/assets && cp dist-itch-bearings/bearings-standalone.html build-itch-bearings/index.html && cp dist-itch-bearings/icon.svg build-itch-bearings/icon.svg && cp -r dist-itch-bearings/assets/* build-itch-bearings/assets/ && cd build-itch-bearings && zip -r ../bearings-itch-io.zip . && cd ..",
+    "build:itch:orbitdrop": "vite build --config vite.orbitdrop.config.js && rm -rf build-itch-orbitdrop && mkdir -p build-itch-orbitdrop/assets && cp dist-itch-orbitdrop/orbitdrop-standalone.html build-itch-orbitdrop/index.html && cp dist-itch-orbitdrop/icon.svg build-itch-orbitdrop/icon.svg && cp -r dist-itch-orbitdrop/assets/* build-itch-orbitdrop/assets/ && cd build-itch-orbitdrop && zip -r ../orbitdrop-itch-io.zip . && cd ..",
+    "build:itch:relic": "vite build --config vite.relic.config.js && rm -rf build-itch-relic relic-itch-io.zip && mkdir -p build-itch-relic/assets && cp dist-itch-relic/relic-standalone.html build-itch-relic/index.html && cp dist-itch-relic/icon.svg build-itch-relic/icon.svg && cp -r dist-itch-relic/assets/* build-itch-relic/assets/ && cd build-itch-relic && zip -r ../relic-itch-io.zip . && cd ..",
     "generate:og": "swift -module-cache-path /tmp/swift-cache scripts/generate-og-images.swift",
     "preview": "vite preview",
     "test:pass": "node scripts/test-arcade-pass.js",
+    "test:relic": "node scripts/test-relic.mjs",
+    "relic:build-dataset": "node scripts/build-relic-dataset.mjs",
+    "relic:upload-r2": "node scripts/upload-relic-r2.mjs minty-assets",
     "deploy:manual": "npm run build && wrangler pages deploy dist --project-name=minty-red",
     "deploy:manual:preview": "npm run build && wrangler pages deploy dist --project-name=minty-red --branch=preview"
   },

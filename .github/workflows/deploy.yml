@@ -39,6 +39,13 @@ jobs:
           VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
           VITE_CF_BEACON_TOKEN: ${{ secrets.VITE_CF_BEACON_TOKEN }}
           VITE_ADSENSE_CLIENT_ID: ${{ secrets.VITE_ADSENSE_CLIENT_ID }}
+          VITE_H5_ADS_ENABLED: ${{ secrets.VITE_H5_ADS_ENABLED }}
+          VITE_ADSENSE_SLOT_RELIC: ${{ secrets.VITE_ADSENSE_SLOT_RELIC }}
+          VITE_ADSENSE_SLOT_ORBITDROP: ${{ secrets.VITE_ADSENSE_SLOT_ORBITDROP }}
+          VITE_ADSENSE_SLOT_BEARINGS: ${{ secrets.VITE_ADSENSE_SLOT_BEARINGS }}
+          VITE_ADSENSE_SLOT_FLAGSHIP: ${{ secrets.VITE_ADSENSE_SLOT_FLAGSHIP }}
+          VITE_ADSENSE_SLOT_DEFAULT: ${{ secrets.VITE_ADSENSE_SLOT_DEFAULT }}
+          VITE_RELIC_ASSET_BASE_URL: ${{ secrets.VITE_RELIC_ASSET_BASE_URL || 'https://assets.minty.red' }}
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4

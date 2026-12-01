@@ -26,3 +26,7 @@ Thumbs.db
 .vscode/
 .idea/
 .gemini/
+
+# R.E.L.I.C. R2 asset staging & visual QA output
+.relic-assets-staging/
+scripts/relic-qa-gallery.html

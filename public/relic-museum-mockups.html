@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R.E.L.I.C. — Visual Theme Exploration Mockups</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Inter:wght@400;600;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px 64px;
+      background: #06080f;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .page-head {
+      max-width: 1260px;
+      margin: 0 auto 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 16px;
+    }
+    .page-head h1 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; }
+    .page-head p { margin: 6px 0 0; font-size: 13px; color: #94a3b8; max-width: 720px; }
+    .toggle-bar { display: flex; gap: 8px; }
+    .toggle-btn {
+      padding: 8px 14px; border-radius: 10px; border: 1px solid #334155;
+      background: #0f172a; color: #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .toggle-btn.active { background: #38bdf8; color: #020617; border-color: #38bdf8; }
+
+    .grid {
+      max-width: 1260px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+    .column { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+    .col-label {
+      width: 390px; max-width: 100%;
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #94a3b8;
+    }
+    .col-label b { color: #fff; font-size: 12px; }
+
+    /* Mobile Phone Frame (390x800 preview) */
+    .phone {
+      width: 390px;
+      max-width: 100%;
+      border-radius: 28px;
+      overflow: hidden;
+      border: 2px solid #1e293b;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+      display: flex;
+      flex-direction: column;
+    }
+    .nav {
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .hidden { display: none !important; }
+
+    /* Shared helpers */
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .serif { font-family: 'Cinzel', 'Cormorant Garamond', Georgia, serif; }
+    .btn {
+      width: 100%; padding: 13px 16px; border-radius: 12px; border: none;
+      font-weight: 900; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sub-btn {
+      padding: 10px; border-radius: 11px; font-weight: 700; font-size: 11px;
+      text-transform: uppercase; text-align: center;
+    }
+    .carousel {
+      display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 0;
+    }
+    .pod {
+      width: 90px; height: 112px; border-radius: 14px; padding: 8px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace; font-size: 8px;
+    }
+    .pod.side { opacity: 0.45; transform: scale(0.86); }
+    .pod svg { width: 32px; height: 32px; stroke-width: 1.7; fill: none; stroke: currentColor; }
+
+    /* Gameplay preview cards */
+    .photo-box {
+      height: 152px; border-radius: 12px; overflow: hidden; position: relative;
+      display: flex; align-items: center; justify-content: center; background: #000;
+    }
+    .photo-box img { width: 100%; height: 100%; object-fit: contain; }
+    .badge-tl {
+      position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700;
+      text-transform: uppercase; backdrop-filter: blur(6px);
+    }
+    .specs {
+      border-radius: 11px; padding: 9px 11px; font-family: 'JetBrains Mono', monospace;
+      font-size: 10px; line-height: 1.5;
+    }
+    .map-mock {
+      height: 142px; border-radius: 12px; position: relative; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .scrubber-track {
+      height: 10px; border-radius: 99px; position: relative; overflow: hidden;
+      display: flex;
+    }
+
+    /* =======================================================
+       THEME 1: REFINED VANE VAULT (Current Direction)
+       ======================================================= */
+    .t1 { background: #050a18; color: #f8fafc; }
+    .t1 .nav { background: rgba(5,10,24,0.85); border-color: rgba(30,41,59,0.8); }
+    .t1 .alarm {
+      align-self: center; font-size: 9px; padding: 3px 10px; border-radius: 99px;
+      background: rgba(127,29,29,0.6); border: 1px solid rgba(239,68,68,0.6); color: #fecaca;
+    }
+    .t1 .pod { background: linear-gradient(180deg, #082f49, #020617); border: 1.5px solid #22d3ee; color: #fbbf24; box-shadow: 0 0 18px rgba(34,211,238,0.28); }
+    .t1 .pod.side { background: #0f172a; border: 1px solid #334155; color: #94a3b8; box-shadow: none; }
+    .t1 .brief { background: rgba(15,23,42,0.85); border: 1px solid #1e293b; border-radius: 12px; padding: 11px; font-size: 12px; color: #cbd5e1; line-height: 1.5; }
+    .t1 .cta { background: linear-gradient(90deg, #06b6d4, #2563eb); color: #020617; box-shadow: 0 0 22px rgba(6,182,212,0.35); }
+    .t1 .sub-btn { background: #0f172a; border: 1px solid #334155; color: #e2e8f0; }
+    .t1 .photo-box { border: 1px solid rgba(34,211,238,0.35); }
+    .t1 .badge-tl { background: rgba(2,6,23,0.85); border: 1px solid rgba(34,211,238,0.45); color: #67e8f9; }
+    .t1 .specs { background: rgba(15,23,42,0.9); border: 1px solid #1e293b; color: #cbd5e1; }
+    .t1 .map-mock { background: radial-gradient(circle at 48% 52%, #0c2640, #050a18 75%); border: 1px solid rgba(34,211,238,0.35); }
+
+    /* =======================================================
+       THEME 2: OBSIDIAN MUSEUM ARCHIVE (Editorial Prestige)
+       ======================================================= */
+    .t2 { background: #0c0b0a; color: #f5f0e6; }
+    .t2 .nav { background: #13110e; border-color: rgba(212,175,55,0.2); }
+    .t2 .eyebrow {
+      align-self: center; font-size: 9px; letter-spacing: 0.18em; padding: 3px 12px; border-radius: 99px;
+      background: rgba(212,175,55,0.1); border: 1px solid rgba(212,175,55,0.35); color: #e5c470;
+    }
+    .t2 .museum-frame {
+      width: 100%; height: 142px; border-radius: 14px; overflow: hidden; position: relative;
+      border: 1px solid rgba(212,175,55,0.35); background: #000;
+      box-shadow: inset 0 0 0 6px #14120f;
+    }
+    .t2 .museum-frame img { width: 100%; height: 100%; object-fit: cover; opacity: 0.92; }
+    .t2 .museum-caption {
+      position: absolute; bottom: 8px; left: 10px; right: 10px; font-size: 10px;
+      padding: 4px 8px; background: rgba(12,11,10,0.82); border: 1px solid rgba(212,175,55,0.3);
+      color: #e5c470; border-radius: 6px; text-align: center;
+    }
+    .t2 .brief { background: #161411; border: 1px solid #2b261f; border-radius: 12px; padding: 11px; font-size: 12px; color: #d6cec0; line-height: 1.5; }
+    .t2 .cta { background: linear-gradient(90deg, #d4af37, #b88928); color: #120f09; box-shadow: 0 8px 24px rgba(212,175,55,0.22); }
+    .t2 .sub-btn { background: #171512; border: 1px solid #302a21; color: #ebe4d5; }
+    .t2 .photo-box { border: 1px solid rgba(212,175,55,0.4); }
+    .t2 .badge-tl { background: rgba(12,11,10,0.88); border: 1px solid rgba(212,175,55,0.45); color: #e5c470; }
+    .t2 .specs { background: #161411; border: 1px solid #2b261f; color: #d6cec0; }
+    .t2 .map-mock { background: radial-gradient(circle at 48% 52%, #1d1a14, #0c0b0a 78%); border: 1px solid rgba(212,175,55,0.3); }
+
+    /* =======================================================
+       THEME 3: HYBRID ARCHIVAL TECH (Icon Carousel + Museum Gold)
+       ======================================================= */
+    .t3 { background: #090b10; color: #f8f5ef; }
+    .t3 .nav { background: rgba(13,16,23,0.92); border-color: rgba(245,197,99,0.18); }
+    .t3 .alarm {
+      align-self: center; font-size: 9px; letter-spacing: 0.14em; padding: 3px 11px; border-radius: 99px;
+      background: rgba(245,158,11,0.12); border: 1px solid rgba(245,197,99,0.42); color: #fde68a;
+    }
+    .t3 .pod {
+      background: linear-gradient(180deg, #1b1710, #0d1017);
+      border: 1.5px solid #e5b95c; color: #f6d379;
+      box-shadow: 0 0 22px rgba(229,185,92,0.22);
+    }
+    .t3 .pod.side { background: #11141c; border: 1px solid #242936; color: #64748b; box-shadow: none; }
+    .t3 .brief { background: #11141c; border: 1px solid #232836; border-radius: 12px; padding: 11px; font-size: 12px; color: #cbd5e1; line-height: 1.5; }
+    .t3 .cta { background: linear-gradient(90deg, #f0c45e, #d99b26); color: #090b10; box-shadow: 0 0 22px rgba(240,196,94,0.28); }
+    .t3 .sub-btn { background: #11141c; border: 1px solid #293040; color: #e2e8f0; }
+    .t3 .photo-box { border: 1px solid rgba(229,185,92,0.38); }
+    .t3 .badge-tl { background: rgba(9,11,16,0.88); border: 1px solid rgba(229,185,92,0.45); color: #f6d379; }
+    .t3 .specs { background: #11141c; border: 1px solid #232836; color: #d6dbe6; }
+    .t3 .map-mock { background: radial-gradient(circle at 48% 52%, #132133, #090b10 75%); border: 1px solid rgba(229,185,92,0.32); }
+
+    .pros {
+      width: 390px; max-width: 100%;
+      background: #0f172a; border: 1px solid #1e293b; border-radius: 14px;
+      padding: 12px 14px; font-size: 11px; color: #94a3b8; line-height: 1.55;
+    }
+    .pros b { color: #f8fafc; }
+  </style>
+</head>
+<body>
+  <div class="page-head">
+    <div>
+      <h1>R.E.L.I.C. — Standalone Visual Direction Mockups</h1>
+      <p>Side-by-side 390px mobile comparison of three visual identities using your charming icon carousel vs. museum framing. Toggle between <b>Menu</b> and <b>Gameplay</b> views to evaluate contrast, readability, and mainstream daily-game appeal.</p>
+    </div>
+    <div class="toggle-bar">
+      <button class="toggle-btn active" id="btn-menu" onclick="setView('menu')">Menu View</button>
+      <button class="toggle-btn" id="btn-play" onclick="setView('play')">Gameplay View</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- ==================== OPTION 1: REFINED VANE VAULT ==================== -->
+    <div class="column">
+      <div class="col-label"><b>1. Refined Vane Vault</b><span>Current Production</span></div>
+      <div class="phone t1">
+        <div class="nav">
+          <div><div style="font-weight:900;font-size:14px;">R.E.L.I.C.</div><div class="mono" style="font-size:9px;color:#38bdf8;">DAILY #4</div></div>
+          <div class="mono" style="font-size:11px;color:#fbbf24;">🔥 5</div>
+        </div>
+
+        <div class="body view-menu">
+          <div class="alarm mono">VANE VAULT // INTRUDER DETECTED</div>
+          <div class="carousel">
+            <div class="pod side"><span>EGP-024</span><svg viewBox="0 0 24 24"><path d="M12 2L2 20h20L12 2z"/></svg><span>Prism</span></div>
+            <div class="pod"><span>ART-282</span><svg viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.5 5.5 21l2-7.8L2 9h7z"/></svg><span>Scepter</span></div>
+            <div class="pod side"><span>MIL-015</span><svg viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6"/></svg><span>Gladius</span></div>
+          </div>
+          <div style="text-align:center;">
+            <div style="font-weight:900;font-size:22px;">R.E.L.I.C.</div>
+            <div class="mono" style="font-size:10px;color:#22d3ee;margin-top:2px;">PINPOINT THE PLACE • DIAL IN THE YEAR</div>
+          </div>
+          <div class="brief"><strong style="color:#67e8f9;">Viktor Vane's vault is open.</strong> Study each artifact's photo and physical lab specs, drop a pin where it came from, and dial in when it was made.</div>
+          <button class="btn cta">Daily Mission #4 • Untimed</button>
+          <div class="btn-row">
+            <div class="sub-btn">⚡ Blitz (45s)</div>
+            <div class="sub-btn">🗓 Archive</div>
+          </div>
+          <div class="sub-btn" style="display:flex;justify-content:space-between;padding:10px 14px;">
+            <span>📖 Vault Codex</span><span class="mono" style="color:#22d3ee;">14 / 365</span>
+          </div>
+        </div>
+
+        <div class="body view-play hidden">
+          <div style="display:flex;justify-content:space-between;font-size:10px;" class="mono">
+            <span style="color:#22d3ee;font-weight:700;">DAILY #4 • UNTIMED</span><span>00:28</span>
+          </div>
+          <div class="photo-box">
+            <img src="https://assets.minty.red/relic/tutankhamun-mask.webp" onerror="this.src='/local-relic-assets/relic/tutankhamun-mask.webp'" alt="Artifact" />
+            <div class="badge-tl">SPECIMEN #1 • Funerary Mask</div>
+          </div>
+          <div class="specs">
+            <div><strong style="color:#fff;">Scale:</strong> 54 cm H × 39 cm W • 10.2 kg</div>
+            <div><strong style="color:#fff;">Material:</strong> Beaten Gold Sheet, Lapis Lazuli, Turquoise &amp; Glass</div>
+          </div>
+          <div class="map-mock"><span class="mono" style="font-size:10px;color:#67e8f9;">[ Interactive Tactical Leaflet Map ]</span></div>
+          <div>
+            <div class="mono" style="text-align:center;font-size:12px;font-weight:800;color:#fbbf24;margin-bottom:6px;">1300 BCE</div>
+            <div class="scrubber-track"><div style="width:37%;background:#d97706;"></div><div style="width:63%;background:#06b6d4;"></div></div>
+          </div>
+          <button class="btn cta">Lock In Coordinates &amp; Year</button>
+        </div>
+      </div>
+      <div class="pros">
+        <b>Strengths:</b> Distinct arcade identity, matches Minty.red cyberpunk palette, charming icon pods.<br/>
+        <b>Tradeoff:</b> Heavy cyan/red-alarm styling skews younger/sci-fi compared to NYT/TimeGuessr mainstream demographics.
+      </div>
+    </div>
+
+    <!-- ==================== OPTION 2: OBSIDIAN MUSEUM ARCHIVE ==================== -->
+    <div class="column">
+      <div class="col-label"><b>2. Obsidian Museum Archive</b><span>Editorial Prestige</span></div>
+      <div class="phone t2">
+        <div class="nav">
+          <div><div class="serif" style="font-weight:800;font-size:15px;letter-spacing:0.12em;color:#e5c470;">RELIC</div><div class="mono" style="font-size:9px;color:#a89f91;">NO. 004 • 365 ARTIFACTS</div></div>
+          <div class="mono" style="font-size:11px;color:#e5c470;">🔥 5</div>
+        </div>
+
+        <div class="body view-menu">
+          <div class="eyebrow mono">DAILY ARCHAEOLOGY PUZZLE</div>
+          <div class="museum-frame">
+            <img src="https://assets.minty.red/relic/minoan-bull-rhyton.webp" onerror="this.src='/local-relic-assets/relic/minoan-bull-rhyton.webp'" alt="Featured Artifact" />
+            <div class="museum-caption mono">365 CURATED WORLD TREASURES • 3000 BCE – 1900 CE</div>
+          </div>
+          <div style="text-align:center;">
+            <div class="serif" style="font-weight:800;font-size:26px;letter-spacing:0.1em;color:#f5f0e6;">RELIC</div>
+            <div class="mono" style="font-size:10px;color:#d4af37;margin-top:2px;">PLACE THE ORIGIN • DATE THE ERA</div>
+          </div>
+          <div class="brief">Five museum treasures each day. Examine the photograph and physical lab notes, pinpoint where it was crafted, and dial in its century.</div>
+          <button class="btn cta">Play Daily #4 • Untimed</button>
+          <div class="btn-row">
+            <div class="sub-btn">⚡ Blitz (45s)</div>
+            <div class="sub-btn">🗓 Archive</div>
+          </div>
+          <div class="sub-btn" style="display:flex;justify-content:space-between;padding:10px 14px;">
+            <span>🏛 Museum Codex</span><span class="mono" style="color:#e5c470;">14 / 365</span>
+          </div>
+        </div>
+
+        <div class="body view-play hidden">
+          <div style="display:flex;justify-content:space-between;font-size:10px;" class="mono">
+            <span style="color:#e5c470;font-weight:700;">DAILY #4 • UNTIMED</span><span>00:28</span>
+          </div>
+          <div class="photo-box">
+            <img src="https://assets.minty.red/relic/tutankhamun-mask.webp" onerror="this.src='/local-relic-assets/relic/tutankhamun-mask.webp'" alt="Artifact" />
+            <div class="badge-tl">ARTIFACT I • Funerary Mask</div>
+          </div>
+          <div class="specs">
+            <div><strong style="color:#f5f0e6;">Scale:</strong> 54 cm H × 39 cm W • 10.2 kg</div>
+            <div><strong style="color:#f5f0e6;">Material:</strong> Beaten Gold Sheet, Lapis Lazuli, Turquoise &amp; Glass</div>
+          </div>
+          <div class="map-mock"><span class="mono" style="font-size:10px;color:#e5c470;">[ Warm Obsidian Archival Map ]</span></div>
+          <div>
+            <div class="mono" style="text-align:center;font-size:12px;font-weight:800;color:#e5c470;margin-bottom:6px;">1300 BCE</div>
+            <div class="scrubber-track"><div style="width:37%;background:#b88928;"></div><div style="width:63%;background:#64748b;"></div></div>
+          </div>
+          <button class="btn cta">Submit Appraisal</button>
+        </div>
+      </div>
+      <div class="pros">
+        <b>Strengths:</b> Highest mainstream NYT-Games / TimeGuessr prestige &amp; broad 25–65 demographic appeal.<br/>
+        <b>Tradeoff:</b> Drops the charming interactive Vane Vault icon carousel.
+      </div>
+    </div>
+
+    <!-- ==================== OPTION 3: HYBRID ARCHIVAL TECH ==================== -->
+    <div class="column">
+      <div class="col-label"><b>3. Hybrid Archival Tech</b><span>Recommended Middle Ground</span></div>
+      <div class="phone t3">
+        <div class="nav">
+          <div><div style="font-weight:900;font-size:14px;letter-spacing:0.06em;">R.E.L.I.C.</div><div class="mono" style="font-size:9px;color:#e5b95c;">DAILY #4 • ARCHIVE</div></div>
+          <div class="mono" style="font-size:11px;color:#f6d379;">🔥 5</div>
+        </div>
+
+        <div class="body view-menu">
+          <div class="alarm mono">VANE VAULT // 365 ARTIFACTS</div>
+          <div class="carousel">
+            <div class="pod side"><span>EGP-024</span><svg viewBox="0 0 24 24"><path d="M12 2L2 20h20L12 2z"/></svg><span>Prism</span></div>
+            <div class="pod"><span>ART-282</span><svg viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.5 5.5 21l2-7.8L2 9h7z"/></svg><span>Scepter</span></div>
+            <div class="pod side"><span>MIL-015</span><svg viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6"/></svg><span>Gladius</span></div>
+          </div>
+          <div style="text-align:center;">
+            <div class="serif" style="font-weight:800;font-size:23px;letter-spacing:0.12em;">R.E.L.I.C.</div>
+            <div class="mono" style="font-size:10px;color:#e5b95c;margin-top:2px;">PINPOINT THE PLACE • DIAL IN THE YEAR</div>
+          </div>
+          <div class="brief"><strong style="color:#f6d379;">Viktor Vane's vault is open.</strong> Inspect each artifact's photo and lab specs, pinpoint its origin, and return it to history.</div>
+          <button class="btn cta">Daily Mission #4 • Untimed</button>
+          <div class="btn-row">
+            <div class="sub-btn">⚡ Blitz (45s)</div>
+            <div class="sub-btn">🗓 Archive</div>
+          </div>
+          <div class="sub-btn" style="display:flex;justify-content:space-between;padding:10px 14px;">
+            <span>📖 Vault Codex</span><span class="mono" style="color:#f6d379;">14 / 365</span>
+          </div>
+        </div>
+
+        <div class="body view-play hidden">
+          <div style="display:flex;justify-content:space-between;font-size:10px;" class="mono">
+            <span style="color:#f6d379;font-weight:700;">DAILY #4 • UNTIMED</span><span>00:28</span>
+          </div>
+          <div class="photo-box">
+            <img src="https://assets.minty.red/relic/tutankhamun-mask.webp" onerror="this.src='/local-relic-assets/relic/tutankhamun-mask.webp'" alt="Artifact" />
+            <div class="badge-tl">SPECIMEN #1 • Funerary Mask</div>
+          </div>
+          <div class="specs">
+            <div><strong style="color:#fff;">Scale:</strong> 54 cm H × 39 cm W • 10.2 kg</div>
+            <div><strong style="color:#fff;">Material:</strong> Beaten Gold Sheet, Lapis Lazuli, Turquoise &amp; Glass</div>
+          </div>
+          <div class="map-mock"><span class="mono" style="font-size:10px;color:#f6d379;">[ Deep Slate &amp; Gold Archival Map ]</span></div>
+          <div>
+            <div class="mono" style="text-align:center;font-size:12px;font-weight:800;color:#f6d379;margin-bottom:6px;">1300 BCE</div>
+            <div class="scrubber-track"><div style="width:37%;background:#d97706;"></div><div style="width:63%;background:#38bdf8;"></div></div>
+          </div>
+          <button class="btn cta">Lock In Coordinates &amp; Year</button>
+        </div>
+      </div>
+      <div class="pros">
+        <b>Strengths:</b> Keeps your charming swipeable icon carousel &amp; Vane Vault charm while elevating the palette to warm museum gold + dark obsidian.<br/>
+        <b>Tradeoff:</b> Small CSS/token swap — low risk, high polish uplift.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function setView(v) {
+      document.getElementById('btn-menu').classList.toggle('active', v === 'menu');
+      document.getElementById('btn-play').classList.toggle('active', v === 'play');
+      document.querySelectorAll('.view-menu').forEach(el => el.classList.toggle('hidden', v !== 'menu'));
+      document.querySelectorAll('.view-play').forEach(el => el.classList.toggle('hidden', v !== 'play'));
+    }
+  </script>
+</body>
+</html>
