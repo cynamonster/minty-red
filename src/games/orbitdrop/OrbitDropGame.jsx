@@ -97,6 +97,21 @@ const FLAWLESS_BONUS = 2500;
 const FIXED_STEP_MS = 1000 / 60;
 const ORBITDROP_LAUNCH_DATE_UTC = Date.UTC(2026, 10, 24); // 2026-11-24 = Puzzle #1
 const DAILY_RESULT_STORAGE_KEY = 'minty_orbitdrop_daily_result_v1';
+const TELEMETRY_INTRO_STORAGE_KEY = 'minty_orbitdrop_telemetry_intro_seen_v1';
+
+function hasSeenTelemetryIntro() {
+  try {
+    return localStorage.getItem(TELEMETRY_INTRO_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markTelemetryIntroSeen() {
+  try {
+    localStorage.setItem(TELEMETRY_INTRO_STORAGE_KEY, '1');
+  } catch (_) {}
+}
 
 // Custom Themes Feature Flag
 const ENABLE_CUSTOM_THEMES = true;
@@ -269,6 +284,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     getDailyTelemetryScansUsed('orbitdrop')
   );
   const [showInfiniteGateModal, setShowInfiniteGateModal] = useState(false);
+  const [showTelemetryIntro, setShowTelemetryIntro] = useState(false);
   const [warpCheckpoint, setWarpCheckpoint] = useState(null);
   const [checkpointNotice, setCheckpointNotice] = useState(false);
 
@@ -279,6 +295,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const infiniteRunSeedRef = useRef(Math.floor(Date.now() % 1000000000));
   const telemetryScanActiveRef = useRef(false);
   telemetryScanActiveRef.current = telemetryScanActive;
+  const telemetryIntroSeenRef = useRef(hasSeenTelemetryIntro());
   const isFirstSessionRef = useRef((stats.gamesPlayed || 0) === 0);
   const interstitialSchedulerRef = useRef({
     runStartAt: Date.now(),
@@ -890,6 +907,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     isDraggingRef.current = false;
     dragStartRef.current = null;
     dragCurrentRef.current = null;
+
+    // First time Telemetry Scan becomes available (>= 2 attempts), show a one-time explainer modal
+    if (missionAttemptsRef.current >= 2 && !telemetryIntroSeenRef.current) {
+      telemetryIntroSeenRef.current = true;
+      markTelemetryIntroSeen();
+      setShowTelemetryIntro(true);
+    }
   }, []);
 
   // Handle successful portal insertion
@@ -2853,6 +2877,83 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             >
               Done
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* One-Time Informative Modal: First Time Telemetry Scan Becomes Available */}
+      {showTelemetryIntro && (
+        <div
+          onClick={() => setShowTelemetryIntro(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#0c101a] border border-amber-500/40 p-5 space-y-4 shadow-2xl text-left"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <Radar className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400">
+                    New Tool Unlocked
+                  </div>
+                  <h3 className="text-base font-black text-white leading-tight">
+                    Telemetry Scan
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTelemetryIntro(false)}
+                className="p-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Stuck on a tricky gravity curve? <strong className="text-amber-300">Telemetry Scan</strong> projects a glowing golden <strong className="text-white">2.5× extended trajectory arc</strong> while you aim your next shot—letting you read deep multi-planet bends before launching.
+            </p>
+
+            <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1.5 text-[11px] text-slate-300">
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                <span>Appears after <strong className="text-white">2+ tries</strong> so Shot-1 Bullseyes stay pure skill.</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                <span>
+                  {isPassHolder || isUnlimitedMode
+                    ? 'Unlimited scans are active for you.'
+                    : 'Includes 1 free scan every day (unlimited with Arcade Pass).'}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTelemetryIntro(false);
+                  handleRequestTelemetryScan();
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 active:scale-[0.98] transition-all"
+              >
+                <Radar className="w-4 h-4" />
+                <span>Try Telemetry Scan Now</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTelemetryIntro(false)}
+                className="w-full py-2 rounded-xl text-slate-400 hover:text-white text-xs font-semibold transition-colors"
+              >
+                Got it, maybe later
+              </button>
+            </div>
           </div>
         </div>
       )}
