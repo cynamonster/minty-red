@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RELIC — Obsidian Museum Archive: Map, Timeline & Audio Selector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px 72px;
+      background: #0c0b0a;
+      color: #f5f0e6;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    .serif { font-family: 'Cinzel', Georgia, serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    header {
+      border-bottom: 1px solid rgba(212,175,55,0.22);
+      padding-bottom: 18px;
+      margin-bottom: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      color: #e5c470;
+    }
+    header p {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: #a89f91;
+      max-width: 720px;
+      line-height: 1.5;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 34px 0 14px;
+      border-bottom: 1px solid #26221c;
+      padding-bottom: 8px;
+    }
+    .section-title h2 {
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #e5c470;
+    }
+    .section-title span { font-size: 12px; color: #9c9282; }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: #141210;
+      border: 1px solid #2b261f;
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 18px 44px rgba(0,0,0,0.45);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-head h3 { margin: 0; font-size: 14px; font-weight: 800; color: #f5f0e6; }
+    .tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 99px;
+      text-transform: uppercase;
+      background: rgba(212,175,55,0.14);
+      border: 1px solid rgba(212,175,55,0.4);
+      color: #e5c470;
+    }
+    .tag.alt {
+      background: #1d1a16;
+      border-color: #3a342a;
+      color: #b5ab9a;
+    }
+    .desc { font-size: 12px; color: #a89f91; line-height: 1.45; margin: 0; }
+
+    /* ============================================================
+       MAP CONTAINERS (3 STYLES)
+       ============================================================ */
+    .map-shell {
+      position: relative;
+      height: 270px;
+      border-radius: 14px;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .map-el { width: 100%; height: 100%; z-index: 1; }
+    .leaflet-container { background: #0c0b0a !important; cursor: crosshair !important; }
+    .leaflet-control-attribution {
+      background: rgba(12,11,10,0.82) !important;
+      color: #78716c !important;
+      font-size: 8px !important;
+    }
+    .leaflet-control-attribution a { color: #a89f91 !important; }
+
+    /* Shared HUD overlays inside maps */
+    .map-hud-pill {
+      position: absolute; top: 10px; left: 10px; z-index: 400;
+      padding: 4px 9px; border-radius: 7px;
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700;
+      display: flex; align-items: center; gap: 6px;
+      pointer-events: none; backdrop-filter: blur(8px);
+    }
+    .map-actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .action-btn {
+      flex: 1; padding: 8px 10px; border-radius: 10px;
+      border: 1px solid #352f26; background: #1a1713; color: #e8e0d2;
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700;
+      text-transform: uppercase; cursor: pointer; transition: all 140ms ease;
+    }
+    .action-btn:hover { border-color: #d4af37; color: #f5e1a4; }
+    .action-btn.active {
+      background: linear-gradient(90deg, #d4af37, #b88928);
+      color: #120f09; border-color: #d4af37;
+    }
+
+    /* MAP STYLE 1: Warm Obsidian Atlas */
+    .map-m1 {
+      border: 1px solid rgba(212,175,55,0.4);
+      box-shadow: inset 0 0 24px rgba(0,0,0,0.75);
+    }
+    .map-m1 .leaflet-tile-pane {
+      filter: brightness(1.22) contrast(1.42) sepia(0.28) saturate(0.85) hue-rotate(-8deg);
+    }
+    .map-m1 .map-hud-pill {
+      background: rgba(16,14,11,0.88);
+      border: 1px solid rgba(212,175,55,0.4);
+      color: #e5c470;
+    }
+    .brass-tick {
+      position: absolute; width: 10px; height: 10px; z-index: 400; pointer-events: none;
+      border-color: rgba(212,175,55,0.65);
+    }
+    .bt-tl { top: 7px; left: 7px; border-top: 1.5px solid; border-left: 1.5px solid; }
+    .bt-tr { top: 7px; right: 7px; border-top: 1.5px solid; border-right: 1.5px solid; }
+    .bt-bl { bottom: 7px; left: 7px; border-bottom: 1.5px solid; border-left: 1.5px solid; }
+    .bt-br { bottom: 7px; right: 7px; border-bottom: 1.5px solid; border-right: 1.5px solid; }
+
+    /* MAP STYLE 2: Antique Sepia Cartography */
+    .map-m2 {
+      border: 1.5px solid rgba(196,154,75,0.55);
+      box-shadow: inset 0 0 36px rgba(24,15,6,0.9);
+    }
+    .map-m2 .leaflet-tile-pane {
+      filter: brightness(1.38) contrast(1.25) sepia(0.82) saturate(1.25) hue-rotate(-14deg);
+    }
+    .map-m2 .map-hud-pill {
+      background: rgba(26,18,10,0.9);
+      border: 1px solid rgba(212,163,89,0.55);
+      color: #f0d399;
+    }
+    .compass-watermark {
+      position: absolute; right: 10px; bottom: 20px; z-index: 350;
+      width: 44px; height: 44px; opacity: 0.35; pointer-events: none;
+    }
+
+    /* MAP STYLE 3: Minimal Charcoal Slate */
+    .map-m3 {
+      border: 1px solid #2e2c2a;
+    }
+    .map-m3 .leaflet-tile-pane {
+      filter: brightness(1.28) contrast(1.5) grayscale(1);
+    }
+    .map-m3 .map-hud-pill {
+      background: rgba(14,14,14,0.88);
+      border: 1px solid rgba(255,255,255,0.16);
+      color: #f5f0e6;
+    }
+
+    /* Arc styles */
+    .arc-m1 { stroke: #d4af37; stroke-width: 2.8px; stroke-dasharray: 4 7; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(212,175,55,0.65)); }
+    .arc-m2 { stroke: #f2dfb6; stroke-width: 2.5px; stroke-dasharray: 8 6; filter: drop-shadow(0 0 5px rgba(242,223,182,0.5)); }
+    .arc-m3 { stroke: #d4af37; stroke-width: 2.2px; opacity: 0.92; }
+
+    /* ============================================================
+       TIMELINE SCRUBBERS (3 STYLES)
+       ============================================================ */
+    .scrubber-box {
+      background: #0e0d0b;
+      border: 1px solid #26221c;
+      border-radius: 14px;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .scrub-top { display: flex; align-items: center; gap: 6px; }
+    .nudge {
+      height: 32px; padding: 0 8px; border-radius: 8px;
+      background: #171512; border: 1px solid #2e2922; color: #c9bfb0;
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; cursor: pointer;
+    }
+    .nudge:hover { border-color: #d4af37; color: #fff; }
+    .readout {
+      flex: 1; height: 32px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 800;
+      border: 1px solid transparent; transition: all 140ms ease;
+    }
+    .track-wrap { position: relative; padding: 5px 2px 2px; }
+    .track-rail {
+      position: relative; height: 10px; border-radius: 99px; overflow: hidden;
+      background: #1a1815; border: 1px solid #302b23; pointer-events: none;
+    }
+    .zero-notch {
+      position: absolute; inset: 0 auto 0 36.7%; width: 2px;
+      background: #f5f0e6; box-shadow: 0 0 6px rgba(245,240,230,0.9);
+    }
+    .scrub-range {
+      position: absolute; inset: 0 0 auto 0; width: 100%; height: 20px;
+      margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; z-index: 10;
+    }
+    .scrub-range::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 22px; height: 22px; border-radius: 99px; border: 2px solid #0c0b0a;
+      cursor: grab; transition: transform 100ms ease;
+    }
+    .scrub-range:active::-webkit-slider-thumb { transform: scale(1.14); cursor: grabbing; }
+    .axis-labels {
+      display: flex; justify-content: space-between; margin-top: 6px;
+      font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #78716c;
+    }
+    .era-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .era-btn {
+      padding: 6px 4px; border-radius: 7px; border: 1px solid #29251e;
+      background: #161411; color: #a89f91;
+      font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700;
+      text-transform: uppercase; cursor: pointer;
+    }
+    .era-btn:hover { border-color: #d4af37; color: #f5f0e6; }
+
+    /* Scrubber 1: Antique Gold (BCE) vs Cool Silver-Ivory / Slate (CE) */
+    .s1-bce .readout { background: rgba(212,175,55,0.16); border-color: rgba(212,175,55,0.65); color: #f0d07a; }
+    .s1-ce  .readout { background: rgba(226,232,240,0.12); border-color: rgba(203,213,225,0.5); color: #f1f5f9; }
+    .s1-bce .scrub-range::-webkit-slider-thumb { background: #d4af37; box-shadow: 0 0 12px rgba(212,175,55,0.75); }
+    .s1-ce  .scrub-range::-webkit-slider-thumb { background: #e2e8f0; box-shadow: 0 0 12px rgba(226,232,240,0.65); }
+
+    /* Scrubber 2: Terracotta Bronze (BCE) vs Burnished Museum Gold (CE) */
+    .s2-bce .readout { background: rgba(194,98,58,0.2); border-color: rgba(217,119,87,0.65); color: #f4a582; }
+    .s2-ce  .readout { background: rgba(212,175,55,0.16); border-color: rgba(212,175,55,0.65); color: #f0d07a; }
+    .s2-bce .scrub-range::-webkit-slider-thumb { background: #d97757; box-shadow: 0 0 12px rgba(217,119,87,0.75); }
+    .s2-ce  .scrub-range::-webkit-slider-thumb { background: #d4af37; box-shadow: 0 0 12px rgba(212,175,55,0.75); }
+
+    /* Scrubber 3: Unified Museum Gold Track + High-Contrast Era Pill */
+    .s3-box .readout { background: #161411; border-color: rgba(212,175,55,0.5); color: #f5f0e6; }
+    .s3-pill-bce { padding: 2px 6px; border-radius: 5px; background: #d4af37; color: #120f09; font-size: 9px; font-weight: 900; }
+    .s3-pill-ce  { padding: 2px 6px; border-radius: 5px; background: #f5f0e6; color: #120f09; font-size: 9px; font-weight: 900; }
+    .s3-box .scrub-range::-webkit-slider-thumb { background: #e5c470; box-shadow: 0 0 12px rgba(229,196,112,0.7); }
+
+    /* ============================================================
+       AUDIO PREVIEW STRIP
+       ============================================================ */
+    .audio-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .audio-btn {
+      padding: 12px 14px; border-radius: 12px; text-align: left;
+      background: #141210; border: 1px solid #2b261f; color: #f5f0e6;
+      cursor: pointer; transition: all 140ms ease;
+    }
+    .audio-btn:hover { border-color: #d4af37; background: #1b1813; }
+    .audio-btn:active { transform: scale(0.98); }
+    .audio-btn .a-title { font-size: 12px; font-weight: 800; color: #e5c470; }
+    .audio-btn .a-sub { font-size: 10px; color: #9c9282; margin-top: 3px; font-family: 'JetBrains Mono', monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 class="serif">RELIC — OBSIDIAN MUSEUM ARCHIVE SELECTOR</h1>
+        <p>Interactive playground to choose your preferred <b>Map Cartography</b> (1–3), <b>Timeline Scrubber BCE/CE Palette</b> (1–3), and audition the proposed <b>Warm Museum Acoustic Audio</b> cues before implementation.</p>
+      </div>
+      <div class="mono" style="font-size:11px;color:#e5c470;">CLICK MAPS TO DROP PINS • DRAG SCRUBBERS</div>
+    </header>
+
+    <!-- ============================================================
+         SECTION 1: LIVE LEAFLET MAP CARTOGRAPHY (3 OPTIONS)
+         ============================================================ -->
+    <div class="section-title">
+      <h2 class="serif">1. Interactive Cartography Styles (Live Leaflet)</h2>
+      <span>Tap anywhere on a map to place a pin, or toggle the reveal trajectory arc</span>
+    </div>
+
+    <div class="grid-3">
+      <!-- Map 1 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Map 1: Warm Obsidian Atlas</h3>
+          <span class="tag">Recommended</span>
+        </div>
+        <p class="desc">Warm charcoal-obsidian tiles with soft parchment coastlines, hairline brass corner ticks, ivory compass pin, burnished gold target medallion, and dotted gold arc.</p>
+        <div class="map-shell map-m1">
+          <div id="map1" class="map-el"></div>
+          <div class="brass-tick bt-tl"></div><div class="brass-tick bt-tr"></div>
+          <div class="brass-tick bt-bl"></div><div class="brass-tick bt-br"></div>
+          <div class="map-hud-pill" id="hud1">ATLAS • TAP TO PIN</div>
+        </div>
+        <div class="map-actions">
+          <button class="action-btn active" id="btn-arc-1" onclick="toggleReveal(1)">Reveal Arc: ON</button>
+          <button class="action-btn" onclick="resetMap(1)">Reset View</button>
+        </div>
+      </div>
+
+      <!-- Map 2 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Map 2: Antique Sepia Cartography</h3>
+          <span class="tag alt">Classic Old-World</span>
+        </div>
+        <p class="desc">Rich dark umber/sepia parchment tones, engraved compass-rose watermark, antique gold pin &amp; origin seal, and dashed parchment geodesic curve.</p>
+        <div class="map-shell map-m2">
+          <div id="map2" class="map-el"></div>
+          <svg class="compass-watermark" viewBox="0 0 64 64" fill="none" stroke="#e5c470" stroke-width="1.4">
+            <circle cx="32" cy="32" r="26" stroke-dasharray="2 3"/>
+            <polygon points="32,4 37,27 60,32 37,37 32,60 27,37 4,32 27,27" fill="rgba(229,196,112,0.18)"/>
+            <circle cx="32" cy="32" r="3" fill="#e5c470"/>
+          </svg>
+          <div class="map-hud-pill" id="hud2">FOLIO • TAP TO PIN</div>
+        </div>
+        <div class="map-actions">
+          <button class="action-btn active" id="btn-arc-2" onclick="toggleReveal(2)">Reveal Arc: ON</button>
+          <button class="action-btn" onclick="resetMap(2)">Reset View</button>
+        </div>
+      </div>
+
+      <!-- Map 3 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Map 3: Minimal Charcoal Slate</h3>
+          <span class="tag alt">Ultra-Clean</span>
+        </div>
+        <p class="desc">Pure neutral monochrome obsidian/gray tiles with zero chrome or corner ticks—letting the ivory player pin and solid thin gold reveal line take center stage.</p>
+        <div class="map-shell map-m3">
+          <div id="map3" class="map-el"></div>
+          <div class="map-hud-pill" id="hud3">MAP • TAP TO PIN</div>
+        </div>
+        <div class="map-actions">
+          <button class="action-btn active" id="btn-arc-3" onclick="toggleReveal(3)">Reveal Arc: ON</button>
+          <button class="action-btn" onclick="resetMap(3)">Reset View</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         SECTION 2: INTERACTIVE TIMELINE SCRUBBERS (3 OPTIONS)
+         ============================================================ -->
+    <div class="section-title">
+      <h2 class="serif">2. Timeline Scrubber BCE / CE Palettes (Interactive)</h2>
+      <span>Drag across the 1 CE divider notch or tap Era Presets to test visual contrast</span>
+    </div>
+
+    <div class="grid-3">
+      <!-- Scrubber 1 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Scrubber 1: Gold (BCE) vs. Silver-Ivory (CE)</h3>
+          <span class="tag">Recommended</span>
+        </div>
+        <p class="desc">Warm antique gold for ancient BCE dates; crisp platinum-ivory / cool slate for CE dates. Unmistakable warm-vs-cool contrast without neon cyan.</p>
+        <div class="scrubber-box s1-bce" id="sbox1">
+          <div class="scrub-top">
+            <button class="nudge" onclick="nudgeScrub(1,-100)">-100</button>
+            <button class="nudge" onclick="nudgeScrub(1,-10)">-10</button>
+            <div class="readout" id="sread1">1300 BCE</div>
+            <button class="nudge" onclick="nudgeScrub(1,10)">+10</button>
+            <button class="nudge" onclick="nudgeScrub(1,100)">+100</button>
+          </div>
+          <div class="track-wrap">
+            <div class="track-rail">
+              <div style="position:absolute;inset:0 auto 0 0;width:36.7%;background:linear-gradient(90deg,rgba(161,118,28,0.55),rgba(212,175,55,0.7));"></div>
+              <div style="position:absolute;inset:0 0 0 36.7%;background:linear-gradient(90deg,rgba(148,163,184,0.45),rgba(226,232,240,0.65));"></div>
+              <div class="zero-notch"></div>
+            </div>
+            <input type="range" min="0" max="1000" value="170" class="scrub-range" id="srange1" oninput="onSlide(1,this.value)" />
+            <div class="axis-labels">
+              <span style="color:#d4af37;">3000 BCE</span><span style="color:#e5e7eb;margin-left:-10%;">1 CE</span><span style="color:#cbd5e1;">1950 CE</span>
+            </div>
+          </div>
+          <div class="era-row">
+            <button class="era-btn" onclick="setScrubYear(1,-1300)">Bronze Age</button>
+            <button class="era-btn" onclick="setScrubYear(1,-300)">Classical</button>
+            <button class="era-btn" onclick="setScrubYear(1,700)">Medieval</button>
+            <button class="era-btn" onclick="setScrubYear(1,1550)">Early Mod</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrubber 2 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Scrubber 2: Bronze (BCE) vs. Gold (CE)</h3>
+          <span class="tag alt">Warm Material</span>
+        </div>
+        <p class="desc">Deep terracotta/bronze hue for BCE antiquity transitioning into bright burnished museum gold for CE dates — 100% warm museum palette.</p>
+        <div class="scrubber-box s2-bce" id="sbox2">
+          <div class="scrub-top">
+            <button class="nudge" onclick="nudgeScrub(2,-100)">-100</button>
+            <button class="nudge" onclick="nudgeScrub(2,-10)">-10</button>
+            <div class="readout" id="sread2">1300 BCE</div>
+            <button class="nudge" onclick="nudgeScrub(2,10)">+10</button>
+            <button class="nudge" onclick="nudgeScrub(2,100)">+100</button>
+          </div>
+          <div class="track-wrap">
+            <div class="track-rail">
+              <div style="position:absolute;inset:0 auto 0 0;width:36.7%;background:linear-gradient(90deg,rgba(154,67,38,0.6),rgba(217,119,87,0.75));"></div>
+              <div style="position:absolute;inset:0 0 0 36.7%;background:linear-gradient(90deg,rgba(184,137,40,0.5),rgba(229,196,112,0.72));"></div>
+              <div class="zero-notch"></div>
+            </div>
+            <input type="range" min="0" max="1000" value="170" class="scrub-range" id="srange2" oninput="onSlide(2,this.value)" />
+            <div class="axis-labels">
+              <span style="color:#d97757;">3000 BCE</span><span style="color:#f5f0e6;margin-left:-10%;">1 CE</span><span style="color:#e5c470;">1950 CE</span>
+            </div>
+          </div>
+          <div class="era-row">
+            <button class="era-btn" onclick="setScrubYear(2,-1300)">Bronze Age</button>
+            <button class="era-btn" onclick="setScrubYear(2,-300)">Classical</button>
+            <button class="era-btn" onclick="setScrubYear(2,700)">Medieval</button>
+            <button class="era-btn" onclick="setScrubYear(2,1550)">Early Mod</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrubber 3 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Scrubber 3: Unified Gold + Contrast Badge</h3>
+          <span class="tag alt">Editorial Minimal</span>
+        </div>
+        <p class="desc">Single understated obsidian-to-gold gradient track; BCE vs. CE pops via a high-contrast inverted solid pill badge (Gold BCE vs. Ivory CE).</p>
+        <div class="scrubber-box s3-box" id="sbox3">
+          <div class="scrub-top">
+            <button class="nudge" onclick="nudgeScrub(3,-100)">-100</button>
+            <button class="nudge" onclick="nudgeScrub(3,-10)">-10</button>
+            <div class="readout" id="sread3"><span>1300</span><span class="s3-pill-bce">BCE</span></div>
+            <button class="nudge" onclick="nudgeScrub(3,10)">+10</button>
+            <button class="nudge" onclick="nudgeScrub(3,100)">+100</button>
+          </div>
+          <div class="track-wrap">
+            <div class="track-rail">
+              <div style="position:absolute;inset:0;background:linear-gradient(90deg,#2c2519,#6e5826 40%,#c8a245 100%);opacity:0.75;"></div>
+              <div class="zero-notch"></div>
+            </div>
+            <input type="range" min="0" max="1000" value="170" class="scrub-range" id="srange3" oninput="onSlide(3,this.value)" />
+            <div class="axis-labels">
+              <span>3000 BCE</span><span style="color:#f5f0e6;margin-left:-10%;">1 CE</span><span style="color:#e5c470;">1950 CE</span>
+            </div>
+          </div>
+          <div class="era-row">
+            <button class="era-btn" onclick="setScrubYear(3,-1300)">Bronze Age</button>
+            <button class="era-btn" onclick="setScrubYear(3,-300)">Classical</button>
+            <button class="era-btn" onclick="setScrubYear(3,700)">Medieval</button>
+            <button class="era-btn" onclick="setScrubYear(3,1550)">Early Mod</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         SECTION 3: WARM MUSEUM ACOUSTIC AUDIO PREVIEW
+         ============================================================ -->
+    <div class="section-title">
+      <h2 class="serif">3. Warm Museum Acoustic Audio Preview (WebAudio)</h2>
+      <span>Click any button to audition the proposed non-sci-fi museum sound cues</span>
+    </div>
+    <div class="audio-grid">
+      <button class="audio-btn" onclick="playMuseumCue('pin')">
+        <div class="a-title">📍 Compass Pin Drop</div>
+        <div class="a-sub">Crisp wooden/brass caliper click</div>
+      </button>
+      <button class="audio-btn" onclick="playMuseumCue('submit')">
+        <div class="a-title">🏛 Submit Appraisal</div>
+        <div class="a-sub">Warm harp/celesta fifth reveal</div>
+      </button>
+      <button class="audio-btn" onclick="playMuseumCue('bonus')">
+        <div class="a-title">✨ Master Appraisal Bonus</div>
+        <div class="a-sub">Resonant major-9th museum chime</div>
+      </button>
+      <button class="audio-btn" onclick="playMuseumCue('tick')">
+        <div class="a-title">⏱ Timed Appraisal Tick</div>
+        <div class="a-sub">Mechanical pocket-watch escapement</div>
+      </button>
+      <button class="audio-btn" onclick="playMuseumCue('expire')">
+        <div class="a-title">🔔 Time Expired</div>
+        <div class="a-sub">Soft muted bronze bell decay</div>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // ---------- LIVE LEAFLET MAPS ----------
+    const TILE_URL = 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+    const SAMPLE_TARGET = { lat: 25.74, lng: 32.60 }; // Valley of the Kings, Egypt
+    const SAMPLE_GUESS  = { lat: 37.98, lng: 23.72 }; // Athens, Greece
+
+    function buildArc(a, b, n = 40) {
+      const dist = Math.hypot(b.lng - a.lng, b.lat - a.lat);
+      const lift = Math.min(7.5, dist * 0.14);
+      const mLat = (a.lat + b.lat) / 2 + lift;
+      const mLng = (a.lng + b.lng) / 2;
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        pts.push([
+          (1 - t) * (1 - t) * a.lat + 2 * (1 - t) * t * mLat + t * t * b.lat,
+          (1 - t) * (1 - t) * a.lng + 2 * (1 - t) * t * mLng + t * t * b.lng,
+        ]);
+      }
+      return pts;
+    }
+
+    function makePinIcon(fill, stroke) {
+      return L.divIcon({
+        className: '',
+        html: `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" style="filter:drop-shadow(0 2px 6px rgba(0,0,0,0.85));">
+          <path d="M14 2L24 14L14 26L4 14Z" fill="${fill}" fill-opacity="0.28" stroke="${stroke}" stroke-width="2"/>
+          <circle cx="14" cy="14" r="3.5" fill="${fill}"/>
+        </svg>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+    }
+
+    function makeTargetIcon(color) {
+      return L.divIcon({
+        className: '',
+        html: `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" style="filter:drop-shadow(0 0 8px ${color});">
+          <circle cx="16" cy="16" r="12" stroke="${color}" stroke-width="1.6"/>
+          <circle cx="16" cy="16" r="6" stroke="${color}" stroke-width="1.3" stroke-dasharray="2 2"/>
+          <circle cx="16" cy="16" r="3" fill="${color}"/>
+        </svg>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+      });
+    }
+
+    const mapConfigs = {
+      1: { el: 'map1', pinFill: '#f5f0e6', pinStroke: '#f5f0e6', targetColor: '#d4af37', arcClass: 'arc-m1', label: 'ATLAS' },
+      2: { el: 'map2', pinFill: '#f2dfb6', pinStroke: '#d4af37', targetColor: '#f2dfb6', arcClass: 'arc-m2', label: 'FOLIO' },
+      3: { el: 'map3', pinFill: '#ffffff', pinStroke: '#ffffff', targetColor: '#d4af37', arcClass: 'arc-m3', label: 'MAP' },
+    };
+
+    const mapState = {};
+
+    function renderMapLayers(id) {
+      const st = mapState[id];
+      const cfg = mapConfigs[id];
+      st.layer.clearLayers();
+      L.marker([st.guess.lat, st.guess.lng], { icon: makePinIcon(cfg.pinFill, cfg.pinStroke), interactive: false }).addTo(st.layer);
+      if (st.revealed) {
+        L.marker([SAMPLE_TARGET.lat, SAMPLE_TARGET.lng], { icon: makeTargetIcon(cfg.targetColor), interactive: false }).addTo(st.layer);
+        L.polyline(buildArc(st.guess, SAMPLE_TARGET), { className: cfg.arcClass, interactive: false }).addTo(st.layer);
+      }
+      document.getElementById(`hud${id}`).textContent =
+        `${cfg.label} • ${Math.abs(st.guess.lat).toFixed(1)}°${st.guess.lat >= 0 ? 'N' : 'S'} ${Math.abs(st.guess.lng).toFixed(1)}°${st.guess.lng >= 0 ? 'E' : 'W'}`;
+    }
+
+    [1, 2, 3].forEach((id) => {
+      const map = L.map(mapConfigs[id].el, {
+        center: [31, 27],
+        zoom: 4,
+        minZoom: 1,
+        maxZoom: 9,
+        zoomControl: false,
+      });
+      L.tileLayer(TILE_URL, { maxZoom: 16, attribution: '&copy; Esri' }).addTo(map);
+      const layer = L.layerGroup().addTo(map);
+      mapState[id] = { map, layer, guess: { ...SAMPLE_GUESS }, revealed: true };
+      renderMapLayers(id);
+
+      map.on('click', (e) => {
+        mapState[id].guess = { lat: e.latlng.lat, lng: e.latlng.lng };
+        renderMapLayers(id);
+        playMuseumCue('pin');
+      });
+    });
+
+    function toggleReveal(id) {
+      mapState[id].revealed = !mapState[id].revealed;
+      const btn = document.getElementById(`btn-arc-${id}`);
+      btn.textContent = `Reveal Arc: ${mapState[id].revealed ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('active', mapState[id].revealed);
+      renderMapLayers(id);
+    }
+
+    function resetMap(id) {
+      mapState[id].map.flyTo([31, 27], 4, { duration: 0.4 });
+    }
+
+    // ---------- INTERACTIVE TIMELINE SCRUBBERS ----------
+    const scrubYears = { 1: -1300, 2: -1300, 3: -1300 };
+
+    function posToYear(pos) {
+      const p = Math.max(0, Math.min(1, pos));
+      let raw = p <= 0.25 ? -3000 + (p / 0.25) * 2500 : p <= 0.6 ? -500 + ((p - 0.25) / 0.35) * 1500 : 1000 + ((p - 0.6) / 0.4) * 950;
+      let y = Math.round(raw);
+      if (y === 0) y = raw >= 0 ? 1 : -1;
+      return Math.max(-3000, Math.min(1950, y));
+    }
+
+    function yearToPos(y) {
+      const c = Math.max(-3000, Math.min(1950, y));
+      if (c <= -500) return ((c + 3000) / 2500) * 0.25;
+      if (c <= 1000) return 0.25 + ((c + 500) / 1500) * 0.35;
+      return 0.6 + ((c - 1000) / 950) * 0.4;
+    }
+
+    function syncScrubber(id, year) {
+      scrubYears[id] = year;
+      document.getElementById(`srange${id}`).value = Math.round(yearToPos(year) * 1000);
+      const isBCE = year < 0;
+      const box = document.getElementById(`sbox${id}`);
+      const readout = document.getElementById(`sread${id}`);
+
+      if (id === 1) {
+        box.className = `scrubber-box ${isBCE ? 's1-bce' : 's1-ce'}`;
+        readout.textContent = `${Math.abs(year)} ${isBCE ? 'BCE' : 'CE'}`;
+      } else if (id === 2) {
+        box.className = `scrubber-box ${isBCE ? 's2-bce' : 's2-ce'}`;
+        readout.textContent = `${Math.abs(year)} ${isBCE ? 'BCE' : 'CE'}`;
+      } else {
+        readout.innerHTML = `<span>${Math.abs(year)}</span><span class="${isBCE ? 's3-pill-bce' : 's3-pill-ce'}">${isBCE ? 'BCE' : 'CE'}</span>`;
+      }
+    }
+
+    function onSlide(id, val) {
+      syncScrubber(id, posToYear(Number(val) / 1000));
+    }
+    function setScrubYear(id, year) {
+      syncScrubber(id, year);
+      playMuseumCue('pin');
+    }
+    function nudgeScrub(id, delta) {
+      const base = scrubYears[id];
+      let next = base + delta;
+      if (base < 0 && next >= 0) next += 1;
+      else if (base > 0 && next <= 0) next -= 1;
+      if (next === 0) next = delta > 0 ? 1 : -1;
+      syncScrubber(id, Math.max(-3000, Math.min(1950, next)));
+      playMuseumCue('pin');
+    }
+
+    // ---------- WARM MUSEUM WEBAUDIO PREVIEW ----------
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playMuseumCue(kind) {
+      try {
+        const ctx = getAudioCtx();
+        const now = ctx.currentTime;
+        const tone = (freq, start, dur, type = 'triangle', peak = 0.14) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + dur + 0.02);
+        };
+
+        if (kind === 'pin') {
+          tone(520, now, 0.05, 'triangle', 0.12);
+          tone(1040, now + 0.005, 0.035, 'sine', 0.05);
+        } else if (kind === 'submit') {
+          // Warm acoustic fifth (D4 -> A4 -> D5)
+          tone(293.66, now, 0.35, 'sine', 0.14);
+          tone(440.0, now + 0.07, 0.42, 'triangle', 0.11);
+          tone(587.33, now + 0.14, 0.55, 'sine', 0.10);
+        } else if (kind === 'bonus') {
+          // Resonant warm major-9th celesta arpeggio
+          [293.66, 369.99, 440.0, 554.37, 659.25].forEach((f, i) => {
+            tone(f, now + i * 0.065, 0.75, 'sine', 0.11);
+            tone(f * 2, now + i * 0.065, 0.3, 'triangle', 0.03);
+          });
+        } else if (kind === 'tick') {
+          tone(1420, now, 0.028, 'triangle', 0.09);
+          tone(760, now + 0.01, 0.022, 'sine', 0.05);
+        } else if (kind === 'expire') {
+          tone(220, now, 0.9, 'sine', 0.14);
+          tone(329.63, now, 0.6, 'triangle', 0.06);
+          tone(164.81, now + 0.12, 0.95, 'sine', 0.11);
+        }
+      } catch {}
+    }
+  </script>
+</body>
+</html>

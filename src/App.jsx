@@ -181,7 +181,7 @@ export function App() {
     if (normalized === 'orbitdrop') return 'OrbitDrop: Micro-Gravity Slingshot';
     if (normalized === 'bearings' || normalized === 'bearinglock') return 'BEARINGS°: Global Navigation';
     if (normalized === 'metro') return 'METRO: Transit Topology Reflex';
-    if (normalized === 'relic') return 'RELIC: Temporal Restitution Protocol';
+    if (normalized === 'relic') return 'RELIC: Daily Archaeology Puzzle';
     return slug;
   };
 

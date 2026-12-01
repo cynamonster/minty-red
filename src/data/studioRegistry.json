@@ -68,15 +68,15 @@
     },
     {
       "slug": "relic",
-      "title": "RELIC: Forensic Archeology Challenge",
-      "version": "1.0.0",
+      "title": "RELIC",
+      "version": "2.0.0",
       "status": "shipped",
       "rating": 5,
-      "tagline": "Forensic Archeology Challenge",
-      "description": "Viktor Vane looted history's greatest treasures into an automated orbital vault. Calibrate exact calendar years and geographic origin coordinates on an interactive vector map before the 45-second quantum decoherence decay destroys the atomic matrix.",
-      "category": "Chronology / Cartography / Reflex",
-      "targetSessionSeconds": 45,
-      "updatedAt": "2026-11-28T16:15:00Z",
+      "tagline": "Daily Archaeology Puzzle",
+      "description": "Five curated museum treasures each day across countless world artifacts (3000 BCE – 1900 CE). Examine physical lab notes, pinpoint origins on the Obsidian Atlas, and dial in each artifact's creation era.",
+      "category": "History / Cartography / Daily Puzzle",
+      "targetSessionSeconds": 180,
+      "updatedAt": "2026-12-01T21:00:00Z",
       "feedbackHistory": [
         {
           "rating": 5,

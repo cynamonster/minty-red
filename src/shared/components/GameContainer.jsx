@@ -20,6 +20,7 @@ export function GameContainer({
   onHome,
   showConfetti = false,
   desktopRailGame = null,
+  theme = 'default',
   className = '',
   viewboxClassName = '',
   style,
@@ -38,6 +39,7 @@ export function GameContainer({
         subtitle={subtitle}
         streak={streak}
         onHome={onHome}
+        theme={theme}
       />
 
       {/* Desktop Side-Rail Ad Inventory (only visible on xl+ viewports when AdSense fills; hidden for Pass/Dev/Standalone) */}

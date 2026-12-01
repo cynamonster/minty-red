@@ -40,8 +40,8 @@ const games = [
   },
   {
     slug: 'relic',
-    title: 'R.E.L.I.C. | Archeology & Geography',
-    description: "Inspect famous ancient treasures, guess what year they were made, and find where they were discovered before time's up.",
+    title: 'RELIC | Daily Archaeology Puzzle',
+    description: 'Examine 5 curated museum artifacts each day across 3000 BCE – 1900 CE. Pinpoint their origin on the atlas and dial in their creation era.',
     image: 'https://minty.red/images/og/relic.png',
   },
   {

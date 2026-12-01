@@ -1,45 +1,46 @@
-/* Cyberpunk Neon Vault Stasis Map for RELIC */
+/* Warm Obsidian Atlas Cartography (Map Style 1) for RELIC: Obsidian Museum Archive */
 
 .relic-map-container {
-  background-color: #050a18;
+  background-color: #0c0b0a;
   position: relative;
   overflow: hidden;
   border-radius: 0.75rem;
-  border: 1px solid rgba(0, 240, 255, 0.35);
-  box-shadow: 0 0 25px rgba(0, 0, 0, 0.9), inset 0 0 15px rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75), inset 0 0 24px rgba(0, 0, 0, 0.75);
   isolation: isolate;
   z-index: 1;
 }
 
 .relic-map-container .leaflet-tile-pane {
-  filter: brightness(1.42) contrast(1.75) saturate(0.72) hue-rotate(190deg);
+  filter: brightness(1.22) contrast(1.42) sepia(0.28) saturate(0.85) hue-rotate(-8deg);
 }
 
 .relic-map-container .leaflet-container {
-  background: #050a18 !important;
+  background: #0c0b0a !important;
   font-family: inherit;
   cursor: crosshair !important;
 }
 
-/* Temporal Beam Laser Arc */
+/* Dotted Burnished Gold Trajectory Arc */
 .relic-map-container .relic-geodesic-line {
-  stroke: #00f0ff;
-  stroke-width: 3px;
-  filter: drop-shadow(0 0 8px rgba(0, 240, 255, 0.8));
-  stroke-dasharray: 8 6;
-  animation: relicLaserFlow 1.2s linear infinite;
+  stroke: #d4af37;
+  stroke-width: 2.8px;
+  stroke-dasharray: 4 7;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(212, 175, 55, 0.65));
+  animation: relicGoldFlow 1.6s linear infinite;
 }
 
-@keyframes relicLaserFlow {
+@keyframes relicGoldFlow {
   from {
-    stroke-dashoffset: 28;
+    stroke-dashoffset: 22;
   }
   to {
     stroke-dashoffset: 0;
   }
 }
 
-/* User Pin & Markers */
+/* Ivory Compass Player Pin */
 .relic-pin-marker {
   position: relative;
   display: flex;
@@ -51,47 +52,26 @@
 .relic-ground-ripple {
   position: absolute;
   bottom: 0;
-  width: 24px;
-  height: 14px;
+  width: 22px;
+  height: 12px;
   border-radius: 50%;
-  border: 1.5px solid #00f0ff;
-  animation: relicRipple 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-  opacity: 0.7;
+  border: 1.5px solid #f5f0e6;
+  animation: relicRipple 2.1s cubic-bezier(0, 0, 0.2, 1) infinite;
+  opacity: 0.65;
 }
 
 @keyframes relicRipple {
   0% {
     transform: scale(0.5);
-    opacity: 1;
+    opacity: 0.9;
   }
   100% {
-    transform: scale(1.6);
+    transform: scale(1.55);
     opacity: 0;
   }
 }
 
-.relic-crosshair-ping {
-  position: absolute;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1.5px solid #00f0ff;
-  animation: relicPing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-  opacity: 0.75;
-}
-
-@keyframes relicPing {
-  0% {
-    transform: scale(0.6);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1.6);
-    opacity: 0;
-  }
-}
-
-/* Target Bullseye Marker (Origin of Artifact) */
+/* Burnished Gold Target Medallion */
 .relic-bullseye-marker {
   position: relative;
   display: flex;
@@ -102,11 +82,11 @@
 
 .relic-bullseye-ring {
   position: absolute;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 1.5px solid #fbbf24;
-  animation: relicBullseyePulse 2s ease-in-out infinite;
+  border: 1.4px solid #d4af37;
+  animation: relicBullseyePulse 2.2s ease-in-out infinite;
 }
 
 @keyframes relicBullseyePulse {
@@ -116,67 +96,55 @@
   }
   50% {
     transform: scale(1.2);
-    opacity: 0.3;
+    opacity: 0.28;
   }
 }
 
-/* Scanlines & Tactical HUD Overlays */
-.relic-crt-scanlines {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    rgba(18, 16, 16, 0) 50%,
-    rgba(0, 0, 0, 0.25) 50%
-  );
-  background-size: 100% 3px;
-  pointer-events: none;
-  z-index: 20;
-}
-
+/* Subtle Hairline Brass Corner Ticks (No CRT Scanlines) */
 .relic-hud-corner {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   pointer-events: none;
   z-index: 25;
-  border-color: rgba(0, 240, 255, 0.5);
+  border-color: rgba(212, 175, 55, 0.6);
 }
 .relic-hud-tl {
-  top: 8px;
-  left: 8px;
-  border-top: 2px solid;
-  border-left: 2px solid;
+  top: 7px;
+  left: 7px;
+  border-top: 1.5px solid;
+  border-left: 1.5px solid;
 }
 .relic-hud-tr {
-  top: 8px;
-  right: 8px;
-  border-top: 2px solid;
-  border-right: 2px solid;
+  top: 7px;
+  right: 7px;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
 }
 .relic-hud-bl {
-  bottom: 8px;
-  left: 8px;
-  border-bottom: 2px solid;
-  border-left: 2px solid;
+  bottom: 7px;
+  left: 7px;
+  border-bottom: 1.5px solid;
+  border-left: 1.5px solid;
 }
 .relic-hud-br {
-  bottom: 8px;
-  right: 8px;
-  border-bottom: 2px solid;
-  border-right: 2px solid;
+  bottom: 22px;
+  right: 7px;
+  border-bottom: 1.5px solid;
+  border-right: 1.5px solid;
 }
 
 .relic-map-container .leaflet-control-attribution {
-  background: rgba(5, 10, 24, 0.85) !important;
-  color: #64748b !important;
+  background: rgba(12, 11, 10, 0.85) !important;
+  color: #78716c !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
   font-size: 8px !important;
   padding: 1px 5px !important;
   border-top-left-radius: 4px;
-  border: 1px solid rgba(0, 240, 255, 0.1);
+  border: 1px solid rgba(212, 175, 55, 0.14);
 }
 
 .relic-map-container .leaflet-control-attribution a {
-  color: #38bdf8 !important;
+  color: #a89f91 !important;
   text-decoration: none;
 }

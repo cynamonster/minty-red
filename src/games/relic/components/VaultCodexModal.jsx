@@ -19,7 +19,7 @@ import {
 const CODEX_STORAGE_KEY = 'minty_relic_codex_v1';
 
 /**
- * Load discovered artifacts map from localStorage:
+ * Load cataloged artifacts map from localStorage:
  * { [artifactId]: { bestScore, bestDistanceKm, bestYearError, timesRestored, firstRestoredAt } }
  */
 export function getRelicCodex() {
@@ -35,7 +35,7 @@ export function getRelicCodex() {
 }
 
 /**
- * Record an artifact discovery / best stats into Vault Codex.
+ * Record an artifact discovery / best appraisal stats into Museum Codex.
  * Returns { codex, isNewDiscovery }.
  */
 export function recordCodexDiscovery(artifact, roundResult) {
@@ -136,7 +136,6 @@ export function VaultCodexModal({
       if (statusFilter === 'locked' && isUnlocked) return false;
       return true;
     });
-    // Sort unlocked discoveries first so players immediately see their collection
     return list.sort((a, b) => {
       const aHas = codex[a.id] ? 1 : 0;
       const bHas = codex[b.id] ? 1 : 0;
@@ -154,10 +153,10 @@ export function VaultCodexModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md h-[88dvh] max-h-[760px] rounded-3xl bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border border-cyan-500/30 shadow-2xl flex flex-col overflow-hidden text-slate-100"
+        className="w-full max-w-md h-[88dvh] max-h-[760px] rounded-3xl bg-gradient-to-b from-[#151310] via-[#0e0d0b] to-[#151310] border border-[#d4af37]/35 shadow-2xl flex flex-col overflow-hidden text-[#f5f0e6]"
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between flex-shrink-0">
+        <div className="px-4 py-3 border-b border-[#2b261f] flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {activeArtifact ? (
               <button
@@ -166,23 +165,26 @@ export function VaultCodexModal({
                   soundEngine.playTap();
                   setActiveArtifact(null);
                 }}
-                className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+                className="p-1.5 rounded-lg bg-[#191713] border border-[#322c23] text-[#c9bfb0] hover:text-[#f5f0e6]"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
             ) : (
-              <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 text-[#e5c470] flex items-center justify-center shrink-0">
                 <BookOpen className="w-4 h-4" />
               </div>
             )}
             <div className="min-w-0">
-              <h3 className="text-sm font-black text-white uppercase tracking-wide truncate">
-                {activeArtifact ? activeArtifact.name : 'Vault Codex'}
+              <h3
+                className="text-sm font-extrabold text-[#f5f0e6] uppercase tracking-[0.08em] truncate"
+                style={{ fontFamily: "'Cinzel', Georgia, serif" }}
+              >
+                {activeArtifact ? activeArtifact.name : 'Museum Codex'}
               </h3>
-              <p className="text-[10px] font-mono text-cyan-400">
+              <p className="text-[10px] font-mono text-[#e5c470]">
                 {activeArtifact
                   ? `${activeArtifact.culture} • ${formatYear(activeArtifact.exactYear)}`
-                  : `${stats.restored} / ${stats.total} Artifacts Restored (${stats.pct}%)`}
+                  : `${stats.restored} / ${stats.total} Artifacts Cataloged (${stats.pct}%)`}
               </p>
             </div>
           </div>
@@ -193,17 +195,17 @@ export function VaultCodexModal({
               soundEngine.playTap();
               onClose();
             }}
-            className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
-            aria-label="Close Vault Codex"
+            className="p-1.5 rounded-full text-[#a89f91] hover:text-[#f5f0e6] hover:bg-[#211d17] shrink-0"
+            aria-label="Close Museum Codex"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Detail View for an Unlocked Artifact */}
+        {/* Detail View for a Cataloged Artifact */}
         {activeArtifact ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div className="w-full h-56 rounded-2xl overflow-hidden bg-black border border-cyan-500/30 flex items-center justify-center">
+            <div className="w-full h-56 rounded-2xl overflow-hidden bg-[#080706] border border-[#d4af37]/35 flex items-center justify-center p-1.5">
               <img
                 src={resolveRelicImageUrl(activeArtifact)}
                 alt={activeArtifact.name}
@@ -214,29 +216,29 @@ export function VaultCodexModal({
 
             {codex[activeArtifact.id] && (
               <div className="grid grid-cols-3 gap-2 text-center font-mono">
-                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase flex items-center justify-center gap-1">
-                    <Trophy className="w-2.5 h-2.5 text-amber-400" /> Best
+                <div className="p-2 rounded-xl bg-[#161411] border border-[#2b261f]">
+                  <div className="text-[9px] text-[#a89f91] uppercase flex items-center justify-center gap-1">
+                    <Trophy className="w-2.5 h-2.5 text-[#d4af37]" /> Best
                   </div>
-                  <div className="text-xs font-black text-cyan-300 mt-0.5">
+                  <div className="text-xs font-black text-[#e5c470] mt-0.5">
                     {(codex[activeArtifact.id].bestScore || 0).toLocaleString()}
                   </div>
                 </div>
-                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase flex items-center justify-center gap-1">
+                <div className="p-2 rounded-xl bg-[#161411] border border-[#2b261f]">
+                  <div className="text-[9px] text-[#a89f91] uppercase flex items-center justify-center gap-1">
                     <MapPin className="w-2.5 h-2.5 text-emerald-400" /> Closest
                   </div>
-                  <div className="text-xs font-black text-white mt-0.5">
+                  <div className="text-xs font-black text-[#f5f0e6] mt-0.5">
                     {codex[activeArtifact.id].bestDistanceKm != null
                       ? `${codex[activeArtifact.id].bestDistanceKm.toLocaleString()} km`
                       : '--'}
                   </div>
                 </div>
-                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-[9px] text-slate-400 uppercase flex items-center justify-center gap-1">
-                    <Clock className="w-2.5 h-2.5 text-sky-400" /> Year Err
+                <div className="p-2 rounded-xl bg-[#161411] border border-[#2b261f]">
+                  <div className="text-[9px] text-[#a89f91] uppercase flex items-center justify-center gap-1">
+                    <Clock className="w-2.5 h-2.5 text-slate-300" /> Year Err
                   </div>
-                  <div className="text-xs font-black text-white mt-0.5">
+                  <div className="text-xs font-black text-[#f5f0e6] mt-0.5">
                     {codex[activeArtifact.id].bestYearError != null
                       ? `±${codex[activeArtifact.id].bestYearError}y`
                       : '--'}
@@ -245,39 +247,44 @@ export function VaultCodexModal({
               </div>
             )}
 
-            <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5 text-xs">
-              <div className="text-[10px] font-mono font-bold text-cyan-400 uppercase">
-                Origin &amp; Archival Record
+            <div className="p-3 rounded-xl bg-[#161411] border border-[#2b261f] space-y-1.5 text-xs">
+              <div className="text-[10px] font-mono font-bold text-[#e5c470] uppercase tracking-wider">
+                Curator&apos;s Note &amp; Provenance
               </div>
-              <div className="font-bold text-white">{activeArtifact.region}</div>
-              <p className="text-slate-300 leading-relaxed">{activeArtifact.historicalProvenanceFact}</p>
+              <div className="font-bold text-[#f5f0e6]">{activeArtifact.region}</div>
+              <p className="text-[#d6cec0] leading-relaxed">{activeArtifact.historicalProvenanceFact}</p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1 text-[11px] font-mono">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Physical Lab Specs</div>
-              <div><span className="text-slate-500">Type:</span> <span className="text-white">{activeArtifact.objectType}</span></div>
-              <div><span className="text-slate-500">Scale:</span> <span className="text-white">{activeArtifact.dimensions}</span></div>
-              <div><span className="text-slate-500">Material:</span> <span className="text-slate-200">{activeArtifact.material}</span></div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[10px] font-mono text-slate-400 italic leading-relaxed">
-              <span className="text-cyan-400 not-italic font-bold">VANE VAULT LOG: </span>
-              {activeArtifact.vaneVaultLog}
+            <div className="p-3 rounded-xl bg-[#161411] border border-[#2b261f] space-y-1 text-[11px] font-mono">
+              <div className="text-[10px] font-bold text-[#a89f91] uppercase tracking-wider">
+                Archival Lab Notes
+              </div>
+              <div>
+                <span className="text-[#857c6f]">Classification:</span>{' '}
+                <span className="text-[#f5f0e6]">{activeArtifact.objectType}</span>
+              </div>
+              <div>
+                <span className="text-[#857c6f]">Dimensions:</span>{' '}
+                <span className="text-[#f5f0e6]">{activeArtifact.dimensions}</span>
+              </div>
+              <div>
+                <span className="text-[#857c6f]">Medium:</span>{' '}
+                <span className="text-[#d6cec0]">{activeArtifact.material}</span>
+              </div>
             </div>
           </div>
         ) : (
           /* Collection Grid View */
           <div className="flex-1 flex flex-col min-h-0">
-            {/* Overall Progress + Regional Mastery Chips */}
-            <div className="px-4 pt-3 pb-2 space-y-2.5 border-b border-slate-800/80 flex-shrink-0">
-              <div className="w-full h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+            <div className="px-4 pt-3 pb-2 space-y-2.5 border-b border-[#2b261f] flex-shrink-0">
+              <div className="w-full h-2 rounded-full bg-[#191713] border border-[#2b261f] overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-400 via-sky-500 to-amber-400 transition-all duration-500"
+                  className="h-full bg-gradient-to-r from-[#b88928] via-[#d4af37] to-[#f0d07a] transition-all duration-500"
                   style={{ width: `${Math.max(stats.pct, stats.restored > 0 ? 2 : 0)}%` }}
                 />
               </div>
 
-              {/* Regional Filter Pills with Progress Counts */}
+              {/* Regional Filter Pills */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 <button
                   type="button"
@@ -287,8 +294,8 @@ export function VaultCodexModal({
                   }}
                   className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold whitespace-nowrap transition-all ${
                     selectedRegion === 'all'
-                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#d4af37]/20 border-[#d4af37] text-[#f0d07a]'
+                      : 'bg-[#161411] border-[#2b261f] text-[#a89f91] hover:text-[#f5f0e6]'
                   }`}
                 >
                   All ({stats.restored}/{stats.total})
@@ -306,8 +313,8 @@ export function VaultCodexModal({
                       }}
                       className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                         active
-                          ? 'bg-slate-800 border-cyan-400 text-white'
-                          : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-[#211d16] border-[#d4af37] text-[#f5f0e6]'
+                          : 'bg-[#161411] border-[#2b261f] text-[#a89f91] hover:text-[#f5f0e6]'
                       }`}
                     >
                       <span
@@ -315,7 +322,7 @@ export function VaultCodexModal({
                         style={{ backgroundColor: reg.color }}
                       />
                       <span>{reg.shortLabel}</span>
-                      <span className="text-slate-500">
+                      <span className="text-[#78716c]">
                         {counts.restored}/{counts.total}
                       </span>
                     </button>
@@ -324,11 +331,11 @@ export function VaultCodexModal({
               </div>
 
               {/* Status Tabs */}
-              <div className="grid grid-cols-3 gap-1 bg-slate-900/80 p-0.5 rounded-xl border border-slate-800 text-[10px] font-mono font-bold">
+              <div className="grid grid-cols-3 gap-1 bg-[#14120f] p-0.5 rounded-xl border border-[#2b261f] text-[10px] font-mono font-bold">
                 {[
                   { id: 'all', label: 'All' },
-                  { id: 'restored', label: 'Restored' },
-                  { id: 'locked', label: 'Undiscovered' },
+                  { id: 'restored', label: 'Cataloged' },
+                  { id: 'locked', label: 'Unexplored' },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -339,8 +346,8 @@ export function VaultCodexModal({
                     }}
                     className={`py-1 rounded-lg uppercase transition-all ${
                       statusFilter === tab.id
-                        ? 'bg-slate-800 text-cyan-300 shadow'
-                        : 'text-slate-500 hover:text-slate-300'
+                        ? 'bg-[#242019] text-[#e5c470] shadow'
+                        : 'text-[#78716c] hover:text-[#c9bfb0]'
                     }`}
                   >
                     {tab.label}
@@ -352,11 +359,11 @@ export function VaultCodexModal({
             {/* Artifact Cards Grid */}
             <div className="flex-1 overflow-y-auto p-3">
               {filteredList.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 text-slate-400">
-                  <Sparkles className="w-7 h-7 text-slate-600 mb-2" />
-                  <div className="text-xs font-bold text-slate-300">No artifacts match this filter yet</div>
+                <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 text-[#a89f91]">
+                  <Sparkles className="w-7 h-7 text-[#4a4337] mb-2" />
+                  <div className="text-xs font-bold text-[#e8e0d2]">No artifacts match this filter yet</div>
                   <p className="text-[11px] mt-1">
-                    Complete Daily, Archive, or Blitz missions to restore treasures into your Vault Codex.
+                    Complete Daily, Archive, or Timed Appraisal sessions to catalog artifacts into your Museum Codex.
                   </p>
                 </div>
               ) : (
@@ -376,11 +383,11 @@ export function VaultCodexModal({
                         }}
                         className={`rounded-xl border text-left overflow-hidden flex flex-col transition-all ${
                           isUnlocked
-                            ? 'bg-slate-900/90 border-cyan-500/30 hover:border-cyan-400 active:scale-[0.98] cursor-pointer'
-                            : 'bg-slate-950/60 border-slate-800/70 opacity-65 cursor-default'
+                            ? 'bg-[#161411] border-[#d4af37]/30 hover:border-[#d4af37] active:scale-[0.98] cursor-pointer'
+                            : 'bg-[#100e0c] border-[#24201a] opacity-65 cursor-default'
                         }`}
                       >
-                        <div className="relative w-full h-24 bg-black flex items-center justify-center overflow-hidden">
+                        <div className="relative w-full h-24 bg-[#080706] flex items-center justify-center overflow-hidden">
                           {isUnlocked ? (
                             <img
                               src={resolveRelicImageUrl(item)}
@@ -390,22 +397,22 @@ export function VaultCodexModal({
                               referrerPolicy="no-referrer"
                             />
                           ) : (
-                            <div className="flex flex-col items-center justify-center text-slate-700 gap-1">
-                              <Lock className="w-5 h-5" />
-                              <span className="text-[8px] font-mono uppercase">In Vault</span>
+                            <div className="flex flex-col items-center justify-center text-[#4a4337] gap-1">
+                              <Lock className="w-4 h-4" />
+                              <span className="text-[8px] font-mono uppercase">In Archive</span>
                             </div>
                           )}
                           {isUnlocked && (
-                            <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/85 border border-cyan-500/40 text-[9px] font-mono font-bold text-cyan-300">
+                            <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-[#0c0b0a]/90 border border-[#d4af37]/40 text-[9px] font-mono font-bold text-[#e5c470]">
                               {rec.bestScore.toLocaleString()}
                             </span>
                           )}
                         </div>
                         <div className="p-2">
-                          <div className="text-[11px] font-bold text-white truncate">
-                            {isUnlocked ? item.name : 'Unidentified Relic'}
+                          <div className="text-[11px] font-bold text-[#f5f0e6] truncate">
+                            {isUnlocked ? item.name : 'Uncataloged Specimen'}
                           </div>
-                          <div className="text-[9px] font-mono text-slate-400 truncate mt-0.5">
+                          <div className="text-[9px] font-mono text-[#a89f91] truncate mt-0.5">
                             {isUnlocked
                               ? `${formatYear(item.exactYear)} • ${item.objectType}`
                               : `${item.objectType}`}
@@ -417,7 +424,7 @@ export function VaultCodexModal({
                 </div>
               )}
               {filteredList.length > 120 && (
-                <p className="text-center text-[10px] font-mono text-slate-500 mt-3 pb-2">
+                <p className="text-center text-[10px] font-mono text-[#78716c] mt-3 pb-2">
                   Showing first 120 of {filteredList.length} — filter by region to browse all.
                 </p>
               )}

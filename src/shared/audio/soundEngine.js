@@ -558,113 +558,76 @@ class SoundEngine {
     osc2.stop(now + 0.27);
   }
 
-  // RELIC: Temporal Restitution Audio Effects
+  // RELIC: Warm Obsidian Museum Archive Acoustic Audio Effects
+  _playWarmTone(freq, start, dur, type = 'triangle', peak = 0.14) {
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  // Crisp brass/wooden caliper click for pin drop & scrubber ticks
+  playRelicPinDrop() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this._playWarmTone(520, now, 0.05, 'triangle', 0.12);
+    this._playWarmTone(1040, now + 0.005, 0.035, 'sine', 0.05);
+  }
+
+  // Mechanical pocket-watch escapement tick for Timed Appraisal (45s)
   playQuantumDecayTick(urgency = 1) {
     if (this.muted) return;
     this.init();
     if (!this.ctx) return;
-
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    // Frequency rises with urgency (from 600Hz up to 1300Hz)
-    const baseFreq = 600 + Math.min(700, urgency * 140);
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.6, now + 0.025);
-
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.028);
+    const pitchBoost = Math.min(280, urgency * 18);
+    this._playWarmTone(1380 + pitchBoost, now, 0.028, 'triangle', 0.085);
+    this._playWarmTone(740 + pitchBoost * 0.5, now + 0.01, 0.022, 'sine', 0.045);
   }
 
+  // Warm harp/celesta fifth reveal chord on Submit Appraisal
   playTemporalBeam() {
     if (this.muted) return;
     this.init();
     if (!this.ctx) return;
-
     const now = this.ctx.currentTime;
-    // Dual oscillator tachyon beam sweep
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc1.type = 'sawtooth';
-    osc1.frequency.setValueAtTime(160, now);
-    osc1.frequency.exponentialRampToValueAtTime(880, now + 0.35);
-
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(320, now);
-    osc2.frequency.exponentialRampToValueAtTime(1760, now + 0.35);
-
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.linearRampToValueAtTime(0.22, now + 0.15);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + 0.42);
-    osc2.stop(now + 0.42);
+    this._playWarmTone(293.66, now, 0.35, 'sine', 0.14);
+    this._playWarmTone(440.0, now + 0.07, 0.42, 'triangle', 0.11);
+    this._playWarmTone(587.33, now + 0.14, 0.55, 'sine', 0.10);
   }
 
+  // Resonant warm major-9th celesta arpeggio for Master Appraisal Bonus
   playResonanceBonus() {
     if (this.muted) return;
     this.init();
     if (!this.ctx) return;
-
     const now = this.ctx.currentTime;
-    // Radiant golden resonance harmonic arpeggio (C5 -> G5 -> C6 -> E6 -> G6)
-    const notes = [523.25, 783.99, 1046.50, 1318.51, 1567.98];
-    notes.forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const t = now + idx * 0.06;
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-
-      gain.gain.setValueAtTime(0.22, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      osc.start(t);
-      osc.stop(t + 0.52);
+    [293.66, 369.99, 440.0, 554.37, 659.25].forEach((freq, idx) => {
+      const t = now + idx * 0.065;
+      this._playWarmTone(freq, t, 0.75, 'sine', 0.11);
+      this._playWarmTone(freq * 2, t, 0.3, 'triangle', 0.03);
     });
   }
 
+  // Soft muted bronze bell decay on time expired
   playParadoxFizzle() {
     if (this.muted) return;
     this.init();
     if (!this.ctx) return;
-
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(380, now);
-    osc.frequency.exponentialRampToValueAtTime(45, now + 0.4);
-
-    gain.gain.setValueAtTime(0.2, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.42);
+    this._playWarmTone(220, now, 0.9, 'sine', 0.14);
+    this._playWarmTone(329.63, now, 0.6, 'triangle', 0.06);
+    this._playWarmTone(164.81, now + 0.12, 0.95, 'sine', 0.11);
   }
 
   // Vane Vault: Hydraulic Clamp Shutter (heavy sub-bass kick + titanium latch click)

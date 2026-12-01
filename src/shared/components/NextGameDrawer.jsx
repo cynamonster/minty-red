@@ -39,11 +39,11 @@ const ALL_GAMES = [
   },
   {
     slug: 'relic',
-    title: 'R.E.L.I.C.',
-    subtitle: 'Forensic Archeology Challenge',
-    badge: 'Archeology',
+    title: 'RELIC',
+    subtitle: 'Daily Archaeology Puzzle',
+    badge: 'Archive',
     icon: RotateCcwClock,
-    accent: 'from-cyan-500/20 to-blue-500/20 border-cyan-500/30 text-cyan-400',
+    accent: 'from-amber-500/15 to-yellow-600/15 border-[#d4af37]/35 text-[#e5c470]',
   },
   {
     slug: 'metro',

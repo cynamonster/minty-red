@@ -64,49 +64,43 @@ function calculateFlatFlightArc(lat1, lon1, lat2, lon2, numPoints = 40) {
 }
 
 /**
- * Custom cybernetic SVG pin for player guess
+ * Ivory diamond compass pin for player guess (Warm Obsidian Atlas)
  */
-function createPlayerPinIcon(color = '#00f0ff') {
+function createPlayerPinIcon(color = '#f5f0e6') {
   return L.divIcon({
     className: 'relic-pin-wrapper',
     html: `
       <div class="relic-pin-marker">
         <div class="relic-ground-ripple" style="border-color:${color};"></div>
-        <div class="relic-crosshair-ping" style="border-color:${color};"></div>
-        <svg width="34" height="34" viewBox="0 0 34 34" fill="none" style="filter: drop-shadow(0 0 8px ${color});">
-          <path d="M17 3L31 17L17 31L3 17Z" stroke="${color}" stroke-width="2.2" fill="${color}" fill-opacity="0.3"/>
-          <circle cx="17" cy="17" r="4" fill="${color}"/>
-          <path d="M12 17h10M17 12v10" stroke="${color}" stroke-width="1.75"/>
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" style="filter: drop-shadow(0 2px 6px rgba(0,0,0,0.85));">
+          <path d="M14 2L24 14L14 26L4 14Z" stroke="${color}" stroke-width="2" fill="${color}" fill-opacity="0.28"/>
+          <circle cx="14" cy="14" r="3.5" fill="${color}"/>
         </svg>
       </div>
     `,
-    iconSize: [34, 34],
-    iconAnchor: [17, 17],
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
   });
 }
 
 /**
- * Custom target bullseye icon for authentic artifact origin
+ * Burnished gold target medallion for true artifact origin
  */
-function createTargetOriginIcon(color = '#fbbf24') {
+function createTargetOriginIcon(color = '#d4af37') {
   return L.divIcon({
     className: 'relic-bullseye-wrapper',
     html: `
       <div class="relic-bullseye-marker">
         <div class="relic-bullseye-ring" style="border-color:${color};"></div>
-        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" style="filter: drop-shadow(0 0 8px ${color});">
-          <circle cx="18" cy="18" r="14" stroke="${color}" stroke-width="1.8"/>
-          <circle cx="18" cy="18" r="8" stroke="${color}" stroke-width="1.5"/>
-          <circle cx="18" cy="18" r="3.5" fill="${color}"/>
-          <line x1="18" y1="0" x2="18" y2="7" stroke="${color}" stroke-width="2"/>
-          <line x1="18" y1="29" x2="18" y2="36" stroke="${color}" stroke-width="2"/>
-          <line x1="0" y1="18" x2="7" y2="18" stroke="${color}" stroke-width="2"/>
-          <line x1="29" y1="18" x2="36" y2="18" stroke="${color}" stroke-width="2"/>
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" style="filter: drop-shadow(0 0 8px ${color});">
+          <circle cx="16" cy="16" r="12" stroke="${color}" stroke-width="1.6"/>
+          <circle cx="16" cy="16" r="6" stroke="${color}" stroke-width="1.3" stroke-dasharray="2 2"/>
+          <circle cx="16" cy="16" r="3" fill="${color}"/>
         </svg>
       </div>
     `,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
   });
 }
 
@@ -222,7 +216,7 @@ export function RelicLeafletMap({
         markersLayerRef.current.removeLayer(guessMarkerRef.current);
       }
       const marker = L.marker([userPin.lat, userPin.lng], {
-        icon: createPlayerPinIcon('#00f0ff'),
+        icon: createPlayerPinIcon('#f5f0e6'),
         zIndexOffset: 1000,
         interactive: false,
       });
@@ -252,9 +246,9 @@ export function RelicLeafletMap({
     }
 
     if (isLocked && targetCoords) {
-      // 1. Target Bullseye Marker
+      // 1. Target Origin Medallion
       const targetMarker = L.marker([targetCoords.lat, targetCoords.lng], {
-        icon: createTargetOriginIcon('#fbbf24'),
+        icon: createTargetOriginIcon('#d4af37'),
         zIndexOffset: 950,
         interactive: false,
       });
@@ -263,7 +257,7 @@ export function RelicLeafletMap({
 
       let arcPoints = null;
 
-      // 2. Temporal Laser Beam Arc
+      // 2. Dotted Gold Trajectory Arc
       if (userPin) {
         const arc = calculateFlatFlightArc(
           userPin.lat,
@@ -274,8 +268,8 @@ export function RelicLeafletMap({
         );
         arcPoints = arc;
         const geodesicLine = L.polyline(arc, {
-          color: '#00f0ff',
-          weight: 3.5,
+          color: '#d4af37',
+          weight: 2.8,
           className: 'relic-geodesic-line',
           interactive: false,
         });
@@ -345,30 +339,29 @@ export function RelicLeafletMap({
       {/* Map DOM Element */}
       <div ref={mapContainerRef} className="w-full h-full flex-1 z-0" />
 
-      {/* Retro HUD Overlays */}
-      <div className="relic-crt-scanlines" />
+      {/* Subtle Hairline Brass Corner Ticks (No CRT Scanlines) */}
       <div className="relic-hud-corner relic-hud-tl" />
       <div className="relic-hud-corner relic-hud-tr" />
       <div className="relic-hud-corner relic-hud-bl" />
       <div className="relic-hud-corner relic-hud-br" />
 
-      {/* Floating Monospace HUD: Coordinates & Status (constrained so it never overlaps zoom controls) */}
+      {/* Floating Archival HUD: Coordinates & Status (constrained so it never overlaps zoom controls) */}
       <div className="absolute top-2.5 left-2.5 right-[112px] z-30 flex items-center pointer-events-none select-none">
-        <div className="max-w-full px-2 py-1 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 shadow-lg text-[10px] font-mono tracking-wide flex items-center gap-1.5 overflow-hidden">
+        <div className="max-w-full px-2 py-1 rounded-md bg-[#100e0b]/90 backdrop-blur-md border border-[#d4af37]/35 shadow-lg text-[10px] font-mono tracking-wide flex items-center gap-1.5 overflow-hidden">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               isLocked
-                ? 'bg-amber-400 animate-pulse'
+                ? 'bg-[#d4af37]'
                 : userPin
-                ? 'bg-cyan-400 animate-ping'
-                : 'bg-cyan-400'
+                ? 'bg-[#f5f0e6]'
+                : 'bg-[#d4af37]/70'
             }`}
           />
-          <span className="text-cyan-400 font-bold uppercase shrink-0">
-            {isLocked ? 'LOCKED' : userPin ? 'PIN' : 'MAP'}
+          <span className="text-[#e5c470] font-bold uppercase shrink-0">
+            {isLocked ? 'ORIGIN' : userPin ? 'PIN' : 'ATLAS'}
           </span>
-          <span className="text-slate-600 shrink-0">|</span>
-          <span className="text-slate-300 font-medium truncate">
+          <span className="text-[#4a4337] shrink-0">|</span>
+          <span className="text-[#e8e0d2] font-medium truncate">
             {userPin
               ? `${formatCoord(userPin.lat, true)} ${formatCoord(userPin.lng, false)}`
               : hudCoords
@@ -382,7 +375,7 @@ export function RelicLeafletMap({
       <div className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 select-none">
         <button
           onClick={handleZoomIn}
-          className="w-7 h-7 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 hover:border-cyan-400 text-slate-300 hover:text-cyan-300 flex items-center justify-center shadow-lg active:scale-95 transition-all"
+          className="w-7 h-7 rounded-md bg-[#100e0b]/90 backdrop-blur-md border border-[#d4af37]/35 hover:border-[#d4af37] text-[#d6cec0] hover:text-[#e5c470] flex items-center justify-center shadow-lg active:scale-95 transition-all"
           title="Zoom In"
           aria-label="Zoom In"
         >
@@ -390,7 +383,7 @@ export function RelicLeafletMap({
         </button>
         <button
           onClick={handleZoomOut}
-          className="w-7 h-7 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 hover:border-cyan-400 text-slate-300 hover:text-cyan-300 flex items-center justify-center shadow-lg active:scale-95 transition-all"
+          className="w-7 h-7 rounded-md bg-[#100e0b]/90 backdrop-blur-md border border-[#d4af37]/35 hover:border-[#d4af37] text-[#d6cec0] hover:text-[#e5c470] flex items-center justify-center shadow-lg active:scale-95 transition-all"
           title="Zoom Out"
           aria-label="Zoom Out"
         >
@@ -398,7 +391,7 @@ export function RelicLeafletMap({
         </button>
         <button
           onClick={handleResetView}
-          className="w-7 h-7 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 hover:border-cyan-400 text-slate-300 hover:text-cyan-300 flex items-center justify-center shadow-lg active:scale-95 transition-all"
+          className="w-7 h-7 rounded-md bg-[#100e0b]/90 backdrop-blur-md border border-[#d4af37]/35 hover:border-[#d4af37] text-[#d6cec0] hover:text-[#e5c470] flex items-center justify-center shadow-lg active:scale-95 transition-all"
           title="Reset Global View"
           aria-label="Reset View"
         >
@@ -409,9 +402,9 @@ export function RelicLeafletMap({
       {/* Target origin label banner when locked */}
       {isLocked && targetCoords && (
         <div className="absolute bottom-3 left-3 z-30 pointer-events-none select-none max-w-[75%]">
-          <div className="px-2.5 py-1 rounded-md bg-slate-950/90 backdrop-blur-md border border-amber-400/40 shadow-xl text-[11px] font-mono text-slate-200 truncate">
-            <span className="text-amber-400 text-[10px] mr-1 font-bold">ORIGIN:</span>
-            <span className="font-extrabold text-white">
+          <div className="px-2.5 py-1 rounded-md bg-[#100e0b]/92 backdrop-blur-md border border-[#d4af37]/45 shadow-xl text-[11px] font-mono text-[#e8e0d2] truncate">
+            <span className="text-[#e5c470] text-[10px] mr-1 font-bold">ORIGIN:</span>
+            <span className="font-bold text-[#f5f0e6]">
               {targetCoords.label || 'Artifact Origin'}
             </span>
           </div>

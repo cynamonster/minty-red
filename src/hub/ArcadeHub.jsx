@@ -53,13 +53,13 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
   const liveProductionGames = [
     {
       slug: 'relic',
-      title: 'R.E.L.I.C.',
+      title: 'RELIC',
       displayTitle: 'RELIC',
-      tagline: 'Forensic Archeology Challenge',
-      description: 'The automated Vane Vault is decaying in orbit. Crack vacuum stasis pods, calibrate year and map coordinates, and beam relics to history in 45s.',
+      tagline: 'Place the Origin • Date the Era',
+      description: 'Five curated museum treasures each day across 3000 BCE – 1900 CE. Inspect physical lab notes, pinpoint origins on the atlas, and catalog countless world artifacts.',
       stats: relicStats,
-      badge: 'ARCHEOLOGY',
-      badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+      badge: 'ARCHIVE',
+      badgeColor: 'bg-[#d4af37]/15 text-[#e5c470] border-[#d4af37]/35',
       icon: RotateCcwClock,
     },
     {

@@ -119,13 +119,13 @@ export const HOUSE_ADS = [
   {
     id: 'relic-salvage',
     gameSlug: 'relic',
-    title: 'R.E.L.I.C.',
-    tagline: 'Forensic Archeology & Chronology Challenge',
+    title: 'RELIC',
+    tagline: 'Daily Archaeology • Place the Origin, Date the Era',
     cta: 'Play Now',
     icon: 'RotateCcwClock',
-    accentColor: '#a855f7',
-    bgGradient: 'from-purple-950/40 via-violet-950/30 to-slate-900/60',
-    borderColor: 'border-purple-500/30',
+    accentColor: '#d4af37',
+    bgGradient: 'from-amber-950/40 via-stone-950/60 to-neutral-950/80',
+    borderColor: 'border-amber-500/35',
   },
   // {
   //   id: 'roots-origins',
