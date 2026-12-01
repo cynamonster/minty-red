@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  MISSIONS,
-  getMissionById,
   generateDailyMissions,
   generateInfiniteMission,
 } from './datasets/missions';
 import {
-  DEFAULT_G,
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   MAX_DRAG_RADIUS,
   LAUNCH_SPEED_FACTOR,
+  OFFSCREEN_INDICATOR_MARGIN,
   ORBIT_THEMES,
   stepPhysics,
   calculateTrajectory,
   calculateLaunchVelocity,
+  getOffscreenDistance,
+  isSubstantiallyEscaping,
   renderGravitationalGrid,
   renderPlanets,
   renderTarget,
   renderLauncherBase,
   renderProbe,
+  renderGhostShot,
   renderSlingshotAim,
   renderOffscreenIndicator,
   renderTutorialGuide,
@@ -27,6 +28,7 @@ import {
 import { NavBar } from '../../shared/components/NavBar';
 import { ConfettiCanvas } from '../../shared/components/ConfettiCanvas';
 import { AdBanner } from '../../shared/components/AdBanner';
+import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
   getDailySeed,
@@ -37,6 +39,7 @@ import {
   incrementDailyInfinitePlays,
   saveArchiveScore,
 } from '../../shared/storage/playerStorage';
+import { trackGameStart, trackEvent } from '../../shared/analytics/analyticsService';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { isDevSite } from '../../shared/utils/environment';
@@ -49,33 +52,20 @@ import {
   decodeChallenge,
 } from '../../shared/challenge/challengeCodec';
 import {
-  Play,
   RotateCcw,
   Share2,
   Swords,
   Trophy,
   Flame,
-  Clock,
-  Compass,
-  Target,
   Sparkles,
-  CheckCircle2,
-  XCircle,
-  AlertCircle,
-  ArrowRight,
-  Zap,
   Orbit,
-  Crosshair,
-  SquareCheckBig,
   Check,
-  Goal,
   Star,
-  Settings,
   Lock,
-  Unlock,
   Infinity as InfinityIcon,
   Calendar,
   X,
+  Crown,
 } from 'lucide-react';
 
 const TOTAL_MISSIONS = 5;
@@ -83,23 +73,64 @@ const PAR_PROBES = 10;
 const MAX_EFFICIENCY_BONUS = 10000;
 const PROBE_PENALTY_STEP = 1250;
 const FLAWLESS_BONUS = 2500;
+const FIXED_STEP_MS = 1000 / 60;
+const ORBITDROP_LAUNCH_DATE_UTC = Date.UTC(2026, 10, 24); // 2026-11-24 = Puzzle #1
+const DAILY_RESULT_STORAGE_KEY = 'minty_orbitdrop_daily_result_v1';
+
+// Custom Themes Feature Flag
+const ENABLE_CUSTOM_THEMES = true;
 
 export const calcEfficiencyBonus = (probesUsed) => {
   const penalty = Math.max(0, probesUsed - PAR_PROBES) * PROBE_PENALTY_STEP;
   return Math.max(0, MAX_EFFICIENCY_BONUS - penalty);
 };
 
-export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
-  // Game Modes: 'daily' | 'infinite'
-  const [mode, setMode] = useState('daily');
+export function getDailyPuzzleNumber(dateKey) {
+  const key = dateKey || getTodayKey();
+  const parts = key.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return null;
+  }
+  const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  const diffDays = Math.floor((targetUtc - ORBITDROP_LAUNCH_DATE_UTC) / 86400000) + 1;
+  return diffDays >= 1 ? diffDays : null;
+}
 
-  // Dev Mode: enabled on dev sites (e.g. dev.minty.red), via ?dev=true, or 5 taps on the game title
+function loadSavedDailyResult(dateKey) {
+  try {
+    const raw = localStorage.getItem(DAILY_RESULT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.dateKey === dateKey && Array.isArray(parsed.missionHistory)) {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function persistDailyResult(payload) {
+  try {
+    localStorage.setItem(DAILY_RESULT_STORAGE_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalone = false }) {
+  // Detect standalone or itch.io host
+  const isItchHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.includes('itch') ||
+      window.location.hostname.includes('hwcdn.net') ||
+      window.location.protocol === 'file:');
+  const isUnlimitedMode = isStandalone || isItchHost || isDevSite();
+
+  // Dev Mode: enabled on dev sites (e.g. dev.minty.red), via ?dev=true, or 5 taps on the mission label
   const [isDevMode, setIsDevMode] = useState(() => isDevSite());
   const devTapCountRef = useRef(0);
 
-  // Custom Themes Feature Flag
-  // Set to true to re-enable custom orbital themes and skins
-  const ENABLE_CUSTOM_THEMES = false;
+  const { isPassHolder, openPassModal } = useArcadePass();
+
+  // Player stats
+  const [stats, setStats] = useState(() => getGameStats('orbitdrop'));
 
   // Customization & Unlocked Themes (stored in localStorage)
   const [customization, setCustomization] = useState(() => {
@@ -113,7 +144,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
         const parsed = JSON.parse(raw);
         return {
           activeTheme: parsed.activeTheme || 'default',
-          unlockedThemes: isDev ? allThemeKeys : (parsed.unlockedThemes || ['default']),
+          unlockedThemes: isDev ? allThemeKeys : parsed.unlockedThemes || ['default'],
           maxInfiniteSector: parsed.maxInfiniteSector || 0,
           maxStreak: dayStreak,
         };
@@ -128,59 +159,75 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [unlockToast, setUnlockToast] = useState(null);
+  const unlockToastTimerRef = useRef(null);
 
-  // Active theme definition (defaults to Cosmic Void while custom themes are disabled)
   const currentTheme = ENABLE_CUSTOM_THEMES
-    ? (ORBIT_THEMES[customization.activeTheme] || ORBIT_THEMES.default)
+    ? ORBIT_THEMES[customization.activeTheme] || ORBIT_THEMES.default
     : ORBIT_THEMES.default;
 
+  const triggerUnlockToast = useCallback((themeObj) => {
+    if (!ENABLE_CUSTOM_THEMES || !themeObj) return;
+    clearTimeout(unlockToastTimerRef.current);
+    setUnlockToast(themeObj);
+    unlockToastTimerRef.current = setTimeout(() => {
+      setUnlockToast(null);
+    }, 5200);
+  }, []);
+
   // Check and unlock themes based on daily streak (days) & sector milestones
-  const checkThemeUnlocks = useCallback((streakDaysVal = 0, sectorVal = 0) => {
-    setCustomization((prev) => {
-      const isDev = isDevMode || isDevSite();
-      const unlocked = new Set(isDev ? Object.keys(ORBIT_THEMES) : (prev.unlockedThemes || ['default']));
-      const maxSector = Math.max(prev.maxInfiniteSector || 0, sectorVal || 0);
-      const maxStrk = Math.max(prev.maxStreak || 0, streakDaysVal || 0);
+  const checkThemeUnlocks = useCallback(
+    (streakDaysVal = 0, sectorVal = 0) => {
+      setCustomization((prev) => {
+        const isDev = isDevMode || isDevSite();
+        const unlocked = new Set(
+          isDev ? Object.keys(ORBIT_THEMES) : prev.unlockedThemes || ['default']
+        );
+        const maxSector = Math.max(prev.maxInfiniteSector || 0, sectorVal || 0);
+        const maxStrk = Math.max(prev.maxStreak || 0, streakDaysVal || 0);
 
-      let newlyUnlocked = null;
+        let newlyUnlocked = null;
 
-      Object.values(ORBIT_THEMES).forEach((t) => {
-        if (t.unlockType === 'streak' && maxStrk >= t.unlockReq) {
-          if (!unlocked.has(t.id)) {
-            unlocked.add(t.id);
-            newlyUnlocked = t;
+        Object.values(ORBIT_THEMES).forEach((t) => {
+          if (t.unlockType === 'streak' && maxStrk >= t.unlockReq) {
+            if (!unlocked.has(t.id)) {
+              unlocked.add(t.id);
+              newlyUnlocked = t;
+            }
+          } else if (t.unlockType === 'sector' && maxSector >= t.unlockReq) {
+            if (!unlocked.has(t.id)) {
+              unlocked.add(t.id);
+              newlyUnlocked = t;
+            }
           }
-        } else if (t.unlockType === 'sector' && maxSector >= t.unlockReq) {
-          if (!unlocked.has(t.id)) {
-            unlocked.add(t.id);
-            newlyUnlocked = t;
-          }
+        });
+
+        const updated = {
+          ...prev,
+          unlockedThemes: Array.from(unlocked),
+          maxInfiniteSector: maxSector,
+          maxStreak: maxStrk,
+        };
+
+        try {
+          localStorage.setItem('bobby_orbitdrop_customization', JSON.stringify(updated));
+        } catch (_) {}
+
+        if (ENABLE_CUSTOM_THEMES && newlyUnlocked) {
+          soundEngine.playBullseye();
+          triggerUnlockToast(newlyUnlocked);
         }
+
+        return updated;
       });
+    },
+    [isDevMode, triggerUnlockToast]
+  );
 
-      const updated = {
-        ...prev,
-        unlockedThemes: Array.from(unlocked),
-        maxInfiniteSector: maxSector,
-        maxStreak: maxStrk,
-      };
-
-      try {
-        localStorage.setItem('bobby_orbitdrop_customization', JSON.stringify(updated));
-      } catch (_) {}
-
-      if (ENABLE_CUSTOM_THEMES && newlyUnlocked) {
-        soundEngine.playBullseye();
-        setUnlockToast(newlyUnlocked);
-        setTimeout(() => setUnlockToast(null), 4500);
-      }
-
-      return updated;
-    });
-  }, [isDevMode]);
-
-  const [gameState, setGameState] = useState('menu'); // 'menu' | 'playing' | 'gameover'
-  const { isPassHolder, openPassModal } = useArcadePass();
+  // Game Modes: 'daily' | 'infinite' | 'challenge'
+  const [mode, setMode] = useState('daily');
+  // Instant Play: boots directly into 'playing' (or 'gameover' if today's daily is already done & locked)
+  const [gameState, setGameState] = useState('playing'); // 'playing' | 'gameover'
+  const [activeChallenge, setActiveChallenge] = useState(null);
   const [showArchive, setShowArchive] = useState(false);
   const [activeDateKey, setActiveDateKey] = useState(null);
   const [currentMissionIdx, setCurrentMissionIdx] = useState(0);
@@ -194,28 +241,38 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
   const [shareNotice, setShareNotice] = useState(null);
   const [challengeLinkCopied, setChallengeLinkCopied] = useState(false);
   const [isResetGlowing, setIsResetGlowing] = useState(false);
+  const [statusBanner, setStatusBanner] = useState(null);
 
-  // Player stats
-  const [stats, setStats] = useState(() => getGameStats('orbitdrop'));
-
-  // Canvas and animation refs
+  // Canvas & animation refs
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
   const probeStateRef = useRef(null);
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef(null);
   const dragCurrentRef = useRef(null);
+  const lastShotRef = useRef(null);
+  const activeLaunchMetaRef = useRef(null);
+  const lastTensionBucketRef = useRef(0);
+  const screenShakeRef = useRef(0);
   const particlesRef = useRef([]);
   const floatingAlertsRef = useRef([]);
   const lastVibrateRef = useRef(0);
-  const lastTimeRef = useRef(0);
   const flightTimeoutRef = useRef(null);
+  const hasFlightTimedOutRef = useRef(false);
+  const isResetGlowingRef = useRef(false);
   const resetTimerRef = useRef(null);
   const currentMissionRef = useRef(null);
+  const initializedRef = useRef(false);
 
   // State refs for animation loop / timer callbacks
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const activeDateKeyRef = useRef(activeDateKey);
+  activeDateKeyRef.current = activeDateKey;
   const currentMissionIdxRef = useRef(currentMissionIdx);
   currentMissionIdxRef.current = currentMissionIdx;
+  const missionsListRef = useRef(missionsList);
+  missionsListRef.current = missionsList;
   const currentThemeRef = useRef(currentTheme);
   currentThemeRef.current = currentTheme;
   const totalProbesUsedRef = useRef(totalProbesUsed);
@@ -227,12 +284,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
   const missionHistoryRef = useRef(missionHistory);
   missionHistoryRef.current = missionHistory;
 
-  // Status banner display
-  const [statusBanner, setStatusBanner] = useState(null); // { text, type: 'info'|'success'|'crash' }
-
-  // Current active mission
   const activeMission = missionsList[currentMissionIdx] || null;
   currentMissionRef.current = activeMission;
+
+  const isDailyLocked =
+    stats.todayCompleted && !(isDevMode || isDevSite() || isUnlimitedMode);
 
   // Handle secret 5-tap to toggle Dev Mode
   const handleTitleTap = () => {
@@ -241,46 +297,98 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
       setIsDevMode((prev) => !prev);
       soundEngine.playCorrect();
       setStatusBanner({
-        text: 'Dev Mode Toggled: Daily lock bypassed & all skins available!',
+        text: 'Dev Mode toggled: Daily lock bypassed & all skins unlocked',
         type: 'info',
       });
       devTapCountRef.current = 0;
     }
   };
 
+  // Show today's persisted completed Daily Scorecard (for returning players)
+  const openCompletedDailyScorecard = useCallback(() => {
+    const today = getTodayKey();
+    const saved = loadSavedDailyResult(today);
+    setMode('daily');
+    setActiveDateKey(null);
+    setActiveChallenge(null);
+    setShowConfetti(false);
+    setShareNotice(null);
+    setChallengeLinkCopied(false);
+
+    if (saved) {
+      setScore(saved.score || 0);
+      setTotalProbesUsed(saved.totalProbesUsed || TOTAL_MISSIONS);
+      totalProbesUsedRef.current = saved.totalProbesUsed || TOTAL_MISSIONS;
+      setMissionHistory(saved.missionHistory || []);
+      missionHistoryRef.current = saved.missionHistory || [];
+    } else {
+      // Fallback for players who completed today before result persistence shipped
+      setScore(stats.highScore || 0);
+      setTotalProbesUsed(PAR_PROBES);
+      totalProbesUsedRef.current = PAR_PROBES;
+      setMissionHistory(
+        Array.from({ length: TOTAL_MISSIONS }, (_, idx) => ({
+          mission: { id: `done-${idx + 1}`, name: `Mission ${idx + 1}`, parScore: 1000 },
+          success: true,
+          attempts: 2,
+          bullseye: false,
+          parScore: 1000,
+          accuracyBonus: 500,
+          slingshotBonus: 0,
+          score: 1500,
+        }))
+      );
+    }
+    setGameState('gameover');
+  }, [stats.highScore]);
+
   // Initialize mission set based on mode
   const initGameSession = useCallback(
-    (chosenMode = mode, customDateKey = null) => {
+    (chosenMode = 'daily', customDateKey = null, challengePayload = null, silent = false) => {
       let missions = [];
 
-      if (chosenMode === 'daily') {
+      if (chosenMode === 'challenge' && challengePayload?.seed) {
+        missions = generateDailyMissions(challengePayload.seed);
+        setActiveChallenge(challengePayload);
+        setActiveDateKey(null);
+      } else if (chosenMode === 'daily') {
         const seed = getDailySeed(customDateKey);
         missions = generateDailyMissions(seed);
+        setActiveChallenge(null);
         setActiveDateKey(customDateKey);
       } else {
-        // Infinite mode starts at Mission 1
         missions = [generateInfiniteMission(0)];
+        setActiveChallenge(null);
         setActiveDateKey(null);
       }
 
       setMode(chosenMode);
+      modeRef.current = chosenMode;
       setMissionsList(missions);
+      missionsListRef.current = missions;
       setCurrentMissionIdx(0);
+      currentMissionIdxRef.current = 0;
       setTotalProbesUsed(0);
       totalProbesUsedRef.current = 0;
       setScore(0);
       setStreakCount(0);
+      streakCountRef.current = 0;
       setMissionAttempts(0);
       missionAttemptsRef.current = 0;
       setMissionHistory([]);
+      missionHistoryRef.current = [];
       setShowConfetti(false);
       setShareNotice(null);
       setChallengeLinkCopied(false);
       setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
+      lastShotRef.current = null;
+      activeLaunchMetaRef.current = null;
+      screenShakeRef.current = 0;
       clearTimeout(flightTimeoutRef.current);
-      setStatusBanner({ text: 'Pull back from launch pad to aim orbit', type: 'info' });
+      clearTimeout(resetTimerRef.current);
 
-      // Reset probe state to launcher
       const firstMission = missions[0];
       if (firstMission) {
         probeStateRef.current = {
@@ -290,34 +398,94 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
           trail: [],
           status: 'ready',
         };
+        setStatusBanner({
+          text: firstMission.name || 'Mission 1',
+          type: 'info',
+        });
       }
 
       isDraggingRef.current = false;
       dragStartRef.current = null;
       dragCurrentRef.current = null;
       particlesRef.current = [];
+      floatingAlertsRef.current = [];
 
       setGameState('playing');
-      soundEngine.playTap();
+      try {
+        trackGameStart('orbitdrop', chosenMode);
+      } catch (_) {}
+      if (!silent) {
+        soundEngine.playTap();
+      }
     },
-    [mode]
+    []
   );
 
-  // Setup initial mission for menu background rendering
-  useEffect(() => {
-    const seed = getDailySeed();
-    const initialMissions = generateDailyMissions(seed);
-    setMissionsList(initialMissions);
-    if (initialMissions[0]) {
-      probeStateRef.current = {
-        pos: { ...initialMissions[0].launcher },
-        vel: { x: 0, y: 0 },
-        radius: 5,
-        trail: [],
-        status: 'ready',
-      };
+  // Launch Infinite Sectors mode (properly enforcing free-tier limit + Arcade Pass modal)
+  const handleLaunchInfinite = useCallback(() => {
+    soundEngine.playTap();
+    if (!isUnlimitedMode && !isPassHolder && !isDevMode) {
+      const check = canPlayInfiniteMode('orbitdrop', isPassHolder);
+      if (!check.allowed) {
+        openPassModal(
+          'plans',
+          "You've used today's free Infinite run. Unlock unlimited Infinite play, archives & all themes with the Arcade Pass."
+        );
+        return;
+      }
+      incrementDailyInfinitePlays('orbitdrop');
     }
-  }, []);
+    initGameSession('infinite');
+  }, [isUnlimitedMode, isPassHolder, isDevMode, openPassModal, initGameSession]);
+
+  // Launch Daily Expedition (or open completed scorecard if locked)
+  const handleLaunchDaily = useCallback(
+    (customDateKey = null) => {
+      soundEngine.playTap();
+      if (!customDateKey && isDailyLocked) {
+        openCompletedDailyScorecard();
+        return;
+      }
+      initGameSession('daily', customDateKey);
+    },
+    [isDailyLocked, openCompletedDailyScorecard, initGameSession]
+  );
+
+  // Instant Play boot effect: Challenge -> Saved Daily Scorecard (if done & locked) -> Today's Daily Mission 1
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
+    if (challengeCode) {
+      const decoded = decodeChallenge(challengeCode);
+      if (decoded && (!decoded.gameSlug || decoded.gameSlug === 'orbitdrop') && decoded.seed) {
+        initGameSession('challenge', null, decoded, true);
+        return;
+      }
+    }
+
+    const currentStats = getGameStats('orbitdrop');
+    const lockedOnBoot = currentStats.todayCompleted && !isUnlimitedMode && !isDevMode;
+    if (lockedOnBoot) {
+      openCompletedDailyScorecard();
+    } else {
+      initGameSession('daily', null, null, true);
+    }
+  }, [challengeCode, isUnlimitedMode, isDevMode, initGameSession, openCompletedDailyScorecard]);
+
+  // Handle late challengeCode URL navigation changes
+  useEffect(() => {
+    if (!initializedRef.current || !challengeCode) return;
+    const decoded = decodeChallenge(challengeCode);
+    if (
+      decoded &&
+      (!decoded.gameSlug || decoded.gameSlug === 'orbitdrop') &&
+      decoded.seed &&
+      activeChallenge?.seed !== decoded.seed
+    ) {
+      initGameSession('challenge', null, decoded, true);
+    }
+  }, [challengeCode, activeChallenge?.seed, initGameSession]);
 
   // Sync unlocks from existing stats on mount
   useEffect(() => {
@@ -325,11 +493,15 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     checkThemeUnlocks(bestStreak, customization.maxInfiniteSector || 0);
   }, [stats.currentStreak, stats.maxStreak, checkThemeUnlocks, customization.maxInfiniteSector]);
 
-  // Update probe position when mission index changes
+  // Update probe position & clear ghost shot when mission index changes
   useEffect(() => {
     if (activeMission && gameState === 'playing') {
       clearTimeout(flightTimeoutRef.current);
       setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
+      lastShotRef.current = null;
+      activeLaunchMetaRef.current = null;
       probeStateRef.current = {
         pos: { ...activeMission.launcher },
         vel: { x: 0, y: 0 },
@@ -338,12 +510,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
         status: 'ready',
       };
       setMissionAttempts(0);
+      missionAttemptsRef.current = 0;
       isDraggingRef.current = false;
       dragStartRef.current = null;
       dragCurrentRef.current = null;
       particlesRef.current = [];
       setStatusBanner({
-        text: activeMission.name || (mode === 'infinite' ? `Sector ${currentMissionIdx + 1}` : `Mission ${currentMissionIdx + 1}`),
+        text:
+          activeMission.name ||
+          (mode === 'infinite'
+            ? `Sector ${currentMissionIdx + 1}`
+            : `Mission ${currentMissionIdx + 1}`),
         type: 'info',
       });
     }
@@ -354,65 +531,107 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     return () => {
       clearTimeout(flightTimeoutRef.current);
       clearTimeout(resetTimerRef.current);
+      clearTimeout(unlockToastTimerRef.current);
+    };
+  }, []);
+
+  // Save current flight trail into ghost reference before resetting
+  const recordGhostFromProbe = useCallback((probe) => {
+    if (!probe || !activeLaunchMetaRef.current) return;
+    lastShotRef.current = {
+      ...activeLaunchMetaRef.current,
+      trail: probe.trail ? probe.trail.slice() : [],
     };
   }, []);
 
   // Finish game session
-  const finishGameSession = useCallback((isVictory = true) => {
-    setGameState('gameover');
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-    }
-    clearTimeout(resetTimerRef.current);
-    clearTimeout(flightTimeoutRef.current);
-    setIsResetGlowing(false);
+  const finishGameSession = useCallback(
+    (isVictory = true) => {
+      setGameState('gameover');
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+      }
+      clearTimeout(resetTimerRef.current);
+      clearTimeout(flightTimeoutRef.current);
+      setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
 
-    setScore((currentScore) => {
-      const history = missionHistoryRef.current;
-      const correctCount = history.filter((h) => h.success).length;
-      let finalScore = currentScore;
-      const probesUsed = totalProbesUsedRef.current;
-      const isDaily = mode === 'daily';
+      const currentMode = modeRef.current;
+      const currentArchiveKey = activeDateKeyRef.current;
 
-      // Expedition Probe Efficiency Bonus (only for 5-mission daily runs)
-      if (isVictory && isDaily && correctCount === TOTAL_MISSIONS) {
-        const efficiencyBonus = calcEfficiencyBonus(probesUsed);
-        finalScore += efficiencyBonus;
+      setScore((currentScore) => {
+        const history = missionHistoryRef.current;
+        const correctCount = history.filter((h) => h.success).length;
+        let finalScore = currentScore;
+        const probesUsed = totalProbesUsedRef.current;
+        const isFiveMissionRun = currentMode === 'daily' || currentMode === 'challenge';
 
-        // Flawless expedition bonus (+2,500 pts) if completed with exactly 5 probes (1 per mission / all bullseyes)
-        const isFlawless = history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
-        if (isFlawless) {
-          finalScore += FLAWLESS_BONUS;
+        if (isVictory && isFiveMissionRun && correctCount === TOTAL_MISSIONS) {
+          const efficiencyBonus = calcEfficiencyBonus(probesUsed);
+          finalScore += efficiencyBonus;
+
+          const isFlawlessRun =
+            history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
+          if (isFlawlessRun) {
+            finalScore += FLAWLESS_BONUS;
+          }
         }
-      }
 
-      let updatedStats = stats;
-      if (activeDateKey) {
-        saveArchiveScore('orbitdrop', activeDateKey, finalScore);
-      } else {
-        updatedStats = saveGameScore('orbitdrop', finalScore, isDaily, correctCount);
-        setStats(updatedStats);
-      }
+        let updatedStats = getGameStats('orbitdrop');
+        if (currentMode === 'daily' && currentArchiveKey) {
+          saveArchiveScore('orbitdrop', currentArchiveKey, finalScore);
+        } else if (currentMode !== 'challenge') {
+          updatedStats = saveGameScore(
+            'orbitdrop',
+            finalScore,
+            currentMode === 'daily',
+            correctCount
+          );
+          setStats(updatedStats);
+        }
 
-      // Check customization unlocks for daily streak (streak of days) and infinite sectors
-      const dayStreak = Math.max(updatedStats.currentStreak || 0, updatedStats.maxStreak || 0);
-      checkThemeUnlocks(
-        dayStreak,
-        mode === 'infinite' ? correctCount : 0
-      );
+        // Persist today's completed daily scorecard for returning players
+        if (currentMode === 'daily' && !currentArchiveKey && isVictory) {
+          persistDailyResult({
+            dateKey: getTodayKey(),
+            score: finalScore,
+            totalProbesUsed: probesUsed,
+            missionHistory: history.map((h) => ({
+              mission: {
+                id: h.mission?.id,
+                name: h.mission?.name,
+                parScore: h.parScore || 1000,
+              },
+              success: h.success,
+              attempts: h.attempts,
+              bullseye: h.bullseye,
+              parScore: h.parScore,
+              accuracyBonus: h.accuracyBonus,
+              slingshotBonus: h.slingshotBonus,
+              score: h.score,
+            })),
+            completedAt: Date.now(),
+          });
+        }
 
-      if (isVictory) {
-        setShowConfetti(true);
-        soundEngine.playCorrect();
-      } else {
-        soundEngine.playWrong();
-      }
-      return finalScore;
-    });
-  }, [mode]);
+        const dayStreak = Math.max(updatedStats.currentStreak || 0, updatedStats.maxStreak || 0);
+        checkThemeUnlocks(dayStreak, currentMode === 'infinite' ? correctCount : 0);
+
+        if (isVictory) {
+          setShowConfetti(true);
+          soundEngine.playPortalCapture(true);
+        } else {
+          soundEngine.playPlanetCrash();
+        }
+        return finalScore;
+      });
+    },
+    [checkThemeUnlocks]
+  );
 
   // Particle explosion effect
-  const spawnExplosion = (x, y, color = '#f43f5e', count = 24) => {
+  const spawnExplosion = (x, y, color = '#f43f5e', count = 26) => {
     const list = [];
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -434,8 +653,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
   // Warp particle burst when entering portal
   const spawnWarpBurst = (x, y) => {
     const list = [];
-    const colors = currentThemeRef.current?.portalParticles || ['#34d399', '#38bdf8', '#a7f3d0', '#ffffff'];
-    for (let i = 0; i < 35; i++) {
+    const colors = currentThemeRef.current?.portalParticles || [
+      '#34d399',
+      '#38bdf8',
+      '#a7f3d0',
+      '#ffffff',
+    ];
+    for (let i = 0; i < 36; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 2 + Math.random() * 6;
       list.push({
@@ -452,10 +676,12 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     particlesRef.current = [...particlesRef.current, ...list];
   };
 
-  // Reset probe back to launcher after crash or timeout
+  // Reset probe back to launcher after crash, drift, or manual abort
   const resetProbeToLauncher = useCallback(() => {
     clearTimeout(flightTimeoutRef.current);
     setIsResetGlowing(false);
+    isResetGlowingRef.current = false;
+    hasFlightTimedOutRef.current = false;
     lastVibrateRef.current = 0;
     if (!currentMissionRef.current) return;
     probeStateRef.current = {
@@ -470,206 +696,453 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     dragCurrentRef.current = null;
   }, []);
 
-  // Main 60 FPS Canvas Game Loop
+  // Handle successful portal insertion
+  const handleMissionSuccess = useCallback(
+    (probe) => {
+      spawnWarpBurst(probe.pos.x, probe.pos.y);
+
+      const mission = currentMissionRef.current;
+      if (!mission) return;
+
+      const attempts = Math.max(1, missionAttemptsRef.current);
+      const isBullseye = attempts === 1;
+      soundEngine.playPortalCapture(isBullseye);
+
+      const accuracyBonus =
+        isBullseye ? 1000 : attempts === 2 ? 500 : attempts === 3 ? 250 : 100;
+      const assists = probe?.slingshotPlanets ? probe.slingshotPlanets.length : 0;
+      const slingshotBonus = assists * 250;
+      const missionScore = (mission.parScore || 1000) + accuracyBonus + slingshotBonus;
+
+      setScore((s) => s + missionScore);
+      const newStreak = streakCountRef.current + 1;
+      setStreakCount(newStreak);
+      streakCountRef.current = newStreak;
+      if (newStreak >= 2) {
+        soundEngine.playStreak();
+      }
+
+      const currentCompleted = currentMissionIdxRef.current + 1;
+      const currentDayStreak = Math.max(stats.currentStreak || 0, stats.maxStreak || 0);
+      checkThemeUnlocks(currentDayStreak, modeRef.current === 'infinite' ? currentCompleted : 0);
+
+      const historyItem = {
+        mission,
+        success: true,
+        attempts,
+        bullseye: isBullseye,
+        parScore: mission.parScore || 1000,
+        accuracyBonus,
+        slingshotBonus,
+        score: missionScore,
+      };
+      setMissionHistory((h) => {
+        const next = [...h, historyItem];
+        missionHistoryRef.current = next;
+        return next;
+      });
+
+      try {
+        trackEvent('orbitdrop_mission_complete', {
+          mode: modeRef.current,
+          mission_index: currentCompleted,
+          mission_id: mission.id,
+          attempts,
+          bullseye: isBullseye,
+          assists,
+        });
+      } catch (_) {}
+
+      setStatusBanner({
+        text: isBullseye
+          ? '🎯 BULLSEYE! (+1,000 pts)'
+          : `PORTAL REACHED! (+${accuracyBonus} pts)`,
+        type: 'success',
+      });
+
+      clearTimeout(flightTimeoutRef.current);
+      setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
+      clearTimeout(resetTimerRef.current);
+
+      resetTimerRef.current = setTimeout(() => {
+        if (modeRef.current === 'infinite') {
+          setCurrentMissionIdx((idx) => {
+            const nextIdx = idx + 1;
+            setMissionsList((prev) => {
+              const updated = [...prev];
+              if (!updated[nextIdx]) {
+                updated.push(generateInfiniteMission(nextIdx));
+              }
+              missionsListRef.current = updated;
+              return updated;
+            });
+            return nextIdx;
+          });
+        } else {
+          setCurrentMissionIdx((idx) => {
+            if (idx + 1 >= TOTAL_MISSIONS || idx + 1 >= missionsListRef.current.length) {
+              finishGameSession(true);
+              return idx;
+            }
+            return idx + 1;
+          });
+        }
+      }, 1050);
+    },
+    [stats.currentStreak, stats.maxStreak, checkThemeUnlocks, finishGameSession]
+  );
+
+  // Handle crash into planet (unlimited lives - saves ghost trail & resets probe)
+  const handleMissionCrash = useCallback(
+    (probe) => {
+      clearTimeout(flightTimeoutRef.current);
+      setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
+      lastVibrateRef.current = 0;
+      recordGhostFromProbe(probe);
+      screenShakeRef.current = 6.5;
+      soundEngine.playPlanetCrash();
+      spawnExplosion(probe.pos.x, probe.pos.y, '#f43f5e', 28);
+      setStreakCount(0);
+      streakCountRef.current = 0;
+
+      clearTimeout(resetTimerRef.current);
+      setStatusBanner({
+        text: `IMPACT! Probe #${missionAttemptsRef.current} destroyed`,
+        type: 'crash',
+      });
+      resetTimerRef.current = setTimeout(() => {
+        resetProbeToLauncher();
+        setStatusBanner({ text: 'Adjust from ghost trail & launch again', type: 'info' });
+      }, 820);
+    },
+    [recordGhostFromProbe, resetProbeToLauncher]
+  );
+
+  // Handle deep space escape (unlimited lives - saves ghost trail & resets probe)
+  const handleMissionLost = useCallback(
+    (probe) => {
+      clearTimeout(flightTimeoutRef.current);
+      setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
+      lastVibrateRef.current = 0;
+      recordGhostFromProbe(probe);
+      soundEngine.playPlanetCrash();
+      setStreakCount(0);
+      streakCountRef.current = 0;
+
+      clearTimeout(resetTimerRef.current);
+      setStatusBanner({
+        text: `DEEP SPACE DRIFT! Probe #${missionAttemptsRef.current} lost`,
+        type: 'crash',
+      });
+      resetTimerRef.current = setTimeout(() => {
+        resetProbeToLauncher();
+        setStatusBanner({ text: 'Probe ready at launch pad', type: 'info' });
+      }, 820);
+    },
+    [recordGhostFromProbe, resetProbeToLauncher]
+  );
+
+  // Refs for latest callbacks inside RAF loop
+  const handlersRef = useRef({
+    handleMissionSuccess,
+    handleMissionCrash,
+    handleMissionLost,
+  });
+  handlersRef.current = {
+    handleMissionSuccess,
+    handleMissionCrash,
+    handleMissionLost,
+  };
+
+  // Main Fixed-60Hz Timestep + HiDPI Retina Canvas Game Loop
   useEffect(() => {
     if (gameState !== 'playing') return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Configure crisp HiDPI / Retina backing store
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== CANVAS_WIDTH * dpr || canvas.height !== CANVAS_HEIGHT * dpr) {
+      canvas.width = CANVAS_WIDTH * dpr;
+      canvas.height = CANVAS_HEIGHT * dpr;
+    }
 
     let animationId;
-    let time = 0;
+    let simTick = 0;
+    let lastTimestamp = performance.now();
+    let accumulator = 0;
 
-    const renderLoop = () => {
-      time += 1;
+    const stepSimulation = () => {
+      simTick += 1;
       const mission = currentMissionRef.current;
+      if (!mission) return;
+
+      // Decay screen shake
+      if (screenShakeRef.current > 0.15) {
+        screenShakeRef.current *= 0.82;
+      } else {
+        screenShakeRef.current = 0;
+      }
+
+      // Physics Step for In-Flight Probe
+      if (probeStateRef.current && probeStateRef.current.status === 'in_flight') {
+        const nextProbe = stepPhysics(
+          probeStateRef.current,
+          mission.planets,
+          mission.target,
+          1.0
+        );
+        probeStateRef.current = nextProbe;
+
+        // Check gravity assists / orbit bonuses earned this tick
+        if (nextProbe.newAssists && nextProbe.newAssists.length > 0) {
+          nextProbe.newAssists.forEach((assist) => {
+            soundEngine.playOrbitBonus();
+            const spawnX =
+              assist.probeX !== undefined && assist.planetX !== undefined
+                ? (assist.probeX + assist.planetX) / 2
+                : assist.x;
+            const spawnY =
+              assist.probeY !== undefined && assist.planetY !== undefined
+                ? (assist.probeY + assist.planetY) / 2
+                : assist.y;
+            floatingAlertsRef.current.push({
+              text: '+250 ORBIT BONUS',
+              x: spawnX,
+              y: spawnY,
+              life: 90,
+              maxLife: 90,
+            });
+          });
+        }
+
+        // Off-screen distance, haptics, and smart substantial-escape reset glow
+        const distOff = getOffscreenDistance(nextProbe.pos, CANVAS_WIDTH, CANVAS_HEIGHT);
+        if (distOff > 15) {
+          const norm = Math.min(1, Math.max(0, (distOff - 15) / 550));
+          const vibrateInterval = 220 + norm * 880;
+          const now = Date.now();
+          if (now - lastVibrateRef.current >= vibrateInterval) {
+            lastVibrateRef.current = now;
+            try {
+              if (typeof navigator !== 'undefined' && navigator.vibrate) {
+                navigator.vibrate(15);
+              }
+            } catch (_) {}
+          }
+        } else {
+          lastVibrateRef.current = 0;
+        }
+
+        // Check substantial off-screen escape every 6 ticks (synced with OFFSCREEN_INDICATOR_MARGIN = 18px)
+        if (simTick % 6 === 0 && nextProbe.status === 'in_flight') {
+          if (distOff > OFFSCREEN_INDICATOR_MARGIN && !isResetGlowingRef.current) {
+            if (isSubstantiallyEscaping(nextProbe, mission.planets, CANVAS_WIDTH, CANVAS_HEIGHT)) {
+              isResetGlowingRef.current = true;
+              setIsResetGlowing(true);
+            }
+          } else if (distOff === 0 && isResetGlowingRef.current && !hasFlightTimedOutRef.current) {
+            // Probe dipped back into viewport on its own — stop glowing reset
+            isResetGlowingRef.current = false;
+            setIsResetGlowing(false);
+          }
+        }
+
+        // Outcome transitions
+        if (nextProbe.status === 'success') {
+          lastVibrateRef.current = 0;
+          handlersRef.current.handleMissionSuccess(nextProbe);
+        } else if (nextProbe.status === 'crashed') {
+          lastVibrateRef.current = 0;
+          handlersRef.current.handleMissionCrash(nextProbe);
+        } else if (nextProbe.status === 'lost') {
+          lastVibrateRef.current = 0;
+          handlersRef.current.handleMissionLost(nextProbe);
+        }
+      }
+
+      // Advance floating alerts at fixed 60Hz rate
+      if (floatingAlertsRef.current.length > 0) {
+        floatingAlertsRef.current = floatingAlertsRef.current.filter((fa) => {
+          fa.y -= 0.5;
+          fa.life -= 1;
+          const maxLife = fa.maxLife || 90;
+          fa.alpha = Math.max(0, fa.life / maxLife);
+          return fa.life > 0;
+        });
+      }
+
+      // Advance particles at fixed 60Hz rate
+      if (particlesRef.current.length > 0) {
+        particlesRef.current = particlesRef.current.filter((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.alpha -= p.decay;
+          return p.alpha > 0;
+        });
+      }
+    };
+
+    const renderFrame = () => {
+      const mission = currentMissionRef.current;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // Clear Canvas Background (Deep Space Void)
       ctx.fillStyle = '#060810';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      if (mission) {
-        // 1. Spacetime Gravitational Curvature Grid
-        renderGravitationalGrid(ctx, CANVAS_WIDTH, CANVAS_HEIGHT, mission.planets, time, currentThemeRef.current);
+      if (!mission) return;
 
-        // 2. Planets & Celestial Bodies
-        renderPlanets(ctx, mission.planets, time);
-
-        // 3. Target Portal Beacon (themed)
-        renderTarget(ctx, mission.target, time, currentThemeRef.current);
-
-        // 4. Launch Pad Base
-        renderLauncherBase(ctx, mission.launcher, isDraggingRef.current, currentThemeRef.current);
-
-        // 4b. Level 1 Tutorial Guide (prompt to pull back launcher - only on first mission before first attempt)
-        if (
-          currentMissionIdxRef.current === 0 &&
-          missionAttemptsRef.current === 0 &&
-          probeStateRef.current?.status === 'ready' &&
-          !isDraggingRef.current
-        ) {
-          renderTutorialGuide(ctx, mission.launcher, time, currentThemeRef.current);
-        }
-
-        // 5. Physics Step for In-Flight Probe
-        if (probeStateRef.current && probeStateRef.current.status === 'in_flight') {
-          const nextProbe = stepPhysics(
-            probeStateRef.current,
-            mission.planets,
-            mission.target,
-            1.0
-          );
-          probeStateRef.current = nextProbe;
-
-          // Check if any new gravity assists / orbit bonuses were earned this tick
-          if (nextProbe.newAssists && nextProbe.newAssists.length > 0) {
-            nextProbe.newAssists.forEach((assist) => {
-              soundEngine.playOrbitBonus();
-              const spawnX =
-                assist.probeX !== undefined && assist.planetX !== undefined
-                  ? (assist.probeX + assist.planetX) / 2
-                  : assist.x;
-              const spawnY =
-                assist.probeY !== undefined && assist.planetY !== undefined
-                  ? (assist.probeY + assist.planetY) / 2
-                  : assist.y;
-              floatingAlertsRef.current.push({
-                text: '+250 ORBIT BONUS',
-                x: spawnX,
-                y: spawnY,
-                life: 90,
-                maxLife: 90,
-              });
-            });
-          }
-
-          // Off-screen gentle vibration pulses with frequency scaling with distance
-          const pos = nextProbe.pos;
-          let dxOff = 0;
-          if (pos.x < 0) dxOff = -pos.x;
-          else if (pos.x > CANVAS_WIDTH) dxOff = pos.x - CANVAS_WIDTH;
-
-          let dyOff = 0;
-          if (pos.y < 0) dyOff = -pos.y;
-          else if (pos.y > CANVAS_HEIGHT) dyOff = pos.y - CANVAS_HEIGHT;
-
-          const distOff = Math.hypot(dxOff, dyOff);
-          if (distOff > 15) {
-            // Lower frequency as it gets farther away
-            const norm = Math.min(1, Math.max(0, (distOff - 15) / 550));
-            const vibrateInterval = 220 + norm * 880; // 220ms (near) to 1100ms (far)
-            const now = Date.now();
-            if (now - lastVibrateRef.current >= vibrateInterval) {
-              lastVibrateRef.current = now;
-              try {
-                if (typeof navigator !== 'undefined' && navigator.vibrate) {
-                  navigator.vibrate(15);
-                }
-              } catch (_) {}
-            }
-          } else {
-            lastVibrateRef.current = 0;
-          }
-
-          // Check outcome transitions
-          if (nextProbe.status === 'success') {
-            lastVibrateRef.current = 0;
-            handleMissionSuccess(nextProbe);
-          } else if (nextProbe.status === 'crashed') {
-            lastVibrateRef.current = 0;
-            handleMissionCrash(nextProbe);
-          } else if (nextProbe.status === 'lost') {
-            lastVibrateRef.current = 0;
-            handleMissionLost();
-          }
-        }
-
-        // 6. Slingshot Aim Arc, Pull Band & Predictive Trajectory
-        if (isDraggingRef.current && dragCurrentRef.current && probeStateRef.current?.status === 'ready') {
-          const launchVel = calculateLaunchVelocity(
-            mission.launcher,
-            dragCurrentRef.current,
-            MAX_DRAG_RADIUS,
-            LAUNCH_SPEED_FACTOR
-          );
-
-          let trajectory = null;
-          if (launchVel.active) {
-            trajectory = calculateTrajectory(
-              mission.launcher,
-              { x: launchVel.vx, y: launchVel.vy },
-              mission.planets,
-              null,
-              22,
-              1.0,
-              150
-            );
-          }
-
-          renderSlingshotAim(
-            ctx,
-            mission.launcher,
-            dragCurrentRef.current,
-            trajectory,
-            launchVel,
-            currentThemeRef.current
-          );
-        }
-
-        // 7. Probe Ship & Neon Orbit Trail
-        if (probeStateRef.current && probeStateRef.current.status !== 'success') {
-          renderProbe(ctx, probeStateRef.current, time, currentThemeRef.current);
-        }
-
-        // 7b. Smash Bros-Style Off-Screen Edge Indicator
-        if (probeStateRef.current && probeStateRef.current.status === 'in_flight') {
-          renderOffscreenIndicator(ctx, probeStateRef.current.pos, CANVAS_WIDTH, CANVAS_HEIGHT, currentThemeRef.current);
-        }
-
-        // 7c. In-Game Orbit Bonus Floating Indicators
-        if (floatingAlertsRef.current.length > 0) {
-          ctx.save();
-          floatingAlertsRef.current = floatingAlertsRef.current.filter((fa) => {
-            fa.y -= 0.5;
-            fa.life -= 1;
-            const maxLife = fa.maxLife || 90;
-            fa.alpha = Math.max(0, fa.life / maxLife);
-            if (fa.life <= 0) return false;
-
-            ctx.font = 'bold 11px monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.shadowColor = currentThemeRef.current?.shadowColor || '#38bdf8';
-            ctx.shadowBlur = 8;
-            ctx.fillStyle = currentThemeRef.current?.accentColor || '#38bdf8';
-            ctx.globalAlpha = fa.alpha;
-            ctx.fillText(fa.text, fa.x, fa.y);
-            return true;
-          });
-          ctx.restore();
-        }
-
-        // 8. Particle Explosions & Warp Bursts
-        if (particlesRef.current.length > 0) {
-          ctx.save();
-          particlesRef.current = particlesRef.current.filter((p) => {
-            p.x += p.vx;
-            p.y += p.vy;
-            p.alpha -= p.decay;
-            if (p.alpha <= 0) return false;
-
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-            ctx.fillStyle = p.color;
-            ctx.globalAlpha = Math.max(0, p.alpha);
-            ctx.fill();
-            return true;
-          });
-          ctx.restore();
-        }
+      ctx.save();
+      if (screenShakeRef.current > 0.2) {
+        const sx = (Math.random() - 0.5) * screenShakeRef.current * 2;
+        const sy = (Math.random() - 0.5) * screenShakeRef.current * 2;
+        ctx.translate(sx, sy);
       }
 
+      // 1. Spacetime Gravitational Curvature Grid
+      renderGravitationalGrid(
+        ctx,
+        CANVAS_WIDTH,
+        CANVAS_HEIGHT,
+        mission.planets,
+        simTick,
+        currentThemeRef.current
+      );
+
+      // 2. Planets & Celestial Bodies (kept untouched per review)
+      renderPlanets(ctx, mission.planets, simTick);
+
+      // 3. Target Portal Beacon
+      renderTarget(ctx, mission.target, simTick, currentThemeRef.current);
+
+      // 4. Previous Attempt Ghost Trail (visible while ready/aiming)
+      if (lastShotRef.current && probeStateRef.current?.status === 'ready') {
+        renderGhostShot(ctx, mission.launcher, lastShotRef.current, currentThemeRef.current);
+      }
+
+      // 5. Launch Pad Base
+      renderLauncherBase(ctx, mission.launcher, isDraggingRef.current, currentThemeRef.current);
+
+      // 5b. Level 1 Tutorial Guide (before first shot)
+      if (
+        currentMissionIdxRef.current === 0 &&
+        missionAttemptsRef.current === 0 &&
+        probeStateRef.current?.status === 'ready' &&
+        !isDraggingRef.current
+      ) {
+        renderTutorialGuide(ctx, mission.launcher, simTick, currentThemeRef.current);
+      }
+
+      // 6. Slingshot Aim Arc, Relative Pull Band, Telemetry & Predictive Trajectory
+      if (
+        isDraggingRef.current &&
+        dragStartRef.current &&
+        dragCurrentRef.current &&
+        probeStateRef.current?.status === 'ready'
+      ) {
+        const launchVel = calculateLaunchVelocity(
+          dragStartRef.current,
+          dragCurrentRef.current,
+          MAX_DRAG_RADIUS,
+          LAUNCH_SPEED_FACTOR
+        );
+
+        let trajectory = null;
+        if (launchVel.active) {
+          trajectory = calculateTrajectory(
+            mission.launcher,
+            { x: launchVel.vx, y: launchVel.vy },
+            mission.planets,
+            null,
+            22,
+            1.0,
+            150
+          );
+        }
+
+        renderSlingshotAim(
+          ctx,
+          mission.launcher,
+          dragCurrentRef.current,
+          trajectory,
+          launchVel,
+          currentThemeRef.current,
+          dragStartRef.current
+        );
+      }
+
+      // 7. Probe Ship & Neon Orbit Trail
+      if (probeStateRef.current && probeStateRef.current.status !== 'success') {
+        renderProbe(ctx, probeStateRef.current, simTick, currentThemeRef.current);
+      }
+
+      // 7b. Off-Screen Edge Indicator
+      if (probeStateRef.current && probeStateRef.current.status === 'in_flight') {
+        renderOffscreenIndicator(
+          ctx,
+          probeStateRef.current.pos,
+          CANVAS_WIDTH,
+          CANVAS_HEIGHT,
+          currentThemeRef.current
+        );
+      }
+
+      // 7c. Floating Orbit Bonus Alerts
+      if (floatingAlertsRef.current.length > 0) {
+        ctx.save();
+        floatingAlertsRef.current.forEach((fa) => {
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = currentThemeRef.current?.shadowColor || '#38bdf8';
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = currentThemeRef.current?.accentColor || '#38bdf8';
+          ctx.globalAlpha = fa.alpha;
+          ctx.fillText(fa.text, fa.x, fa.y);
+        });
+        ctx.restore();
+      }
+
+      // 8. Particle Explosions & Warp Bursts
+      if (particlesRef.current.length > 0) {
+        ctx.save();
+        particlesRef.current.forEach((p) => {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      ctx.restore();
+    };
+
+    const renderLoop = (timestamp) => {
+      const elapsed = Math.min(Math.max(0, timestamp - lastTimestamp), 50);
+      lastTimestamp = timestamp;
+      accumulator += elapsed;
+
+      let steps = 0;
+      while (accumulator >= FIXED_STEP_MS && steps < 4) {
+        stepSimulation();
+        accumulator -= FIXED_STEP_MS;
+        steps += 1;
+      }
+
+      renderFrame();
       animationId = requestAnimationFrame(renderLoop);
     };
 
@@ -683,150 +1156,20 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     };
   }, [gameState]);
 
-  // Handle successful portal insertion
-  const handleMissionSuccess = (probe) => {
-    soundEngine.playCorrect();
-    spawnWarpBurst(probe.pos.x, probe.pos.y);
-
-    const mission = currentMissionRef.current;
-    if (!mission) return;
-
-    // Calculate score based on attempts taken on this mission
-    const attempts = Math.max(1, missionAttemptsRef.current);
-    const isBullseye = attempts === 1;
-    if (isBullseye) {
-      soundEngine.playBullseye();
-    }
-
-    const accuracyBonus = isBullseye ? 1000 : attempts === 2 ? 500 : attempts === 3 ? 250 : 100;
-
-    // Orbit bonus (awarded for full orbits completed around celestial bodies)
-    const assists = probe?.slingshotPlanets ? probe.slingshotPlanets.length : 0;
-    const slingshotBonus = assists * 250;
-    const missionScore = (mission.parScore || 1000) + accuracyBonus + slingshotBonus;
-
-    setScore((s) => s + missionScore);
-    const newStreak = streakCountRef.current + 1;
-    setStreakCount(newStreak);
-    if (newStreak >= 2) {
-      soundEngine.playStreak();
-    }
-
-    // Check unlocks for infinite sectors (theme streak unlocks use daily streak of days)
-    const currentCompleted = currentMissionIdxRef.current + 1;
-    const currentDayStreak = Math.max(stats.currentStreak || 0, stats.maxStreak || 0);
-    checkThemeUnlocks(currentDayStreak, mode === 'infinite' ? currentCompleted : 0);
-
-    const historyItem = {
-      mission,
-      success: true,
-      attempts,
-      bullseye: isBullseye,
-      parScore: mission.parScore || 1000,
-      accuracyBonus,
-      slingshotBonus,
-      score: missionScore,
-    };
-    setMissionHistory((h) => [...h, historyItem]);
-
-    // Keep banner clean on single line without wrapping
-    setStatusBanner({
-      text: isBullseye
-        ? '🎯 BULLSEYE! (+1,000 pts)'
-        : `PORTAL REACHED! (+${accuracyBonus} pts)`,
-      type: 'success',
-    });
-
-    // Advance to next mission or finish game after 1.1s
-    clearTimeout(flightTimeoutRef.current);
-    setIsResetGlowing(false);
-    clearTimeout(resetTimerRef.current);
-    resetTimerRef.current = setTimeout(() => {
-      if (mode === 'infinite') {
-        setCurrentMissionIdx((idx) => {
-          const nextIdx = idx + 1;
-          setMissionsList((prev) => {
-            const updated = [...prev];
-            if (!updated[nextIdx]) {
-              updated.push(generateInfiniteMission(nextIdx));
-            }
-            return updated;
-          });
-          return nextIdx;
-        });
-      } else {
-        setCurrentMissionIdx((idx) => {
-          if (idx + 1 >= TOTAL_MISSIONS || idx + 1 >= missionsList.length) {
-            finishGameSession(true);
-            return idx;
-          }
-          return idx + 1;
-        });
-      }
-    }, 1100);
-  };
-
-  // Handle crash into planet (unlimited lives - resets probe to launchpad)
-  const handleMissionCrash = (probe) => {
-    clearTimeout(flightTimeoutRef.current);
-    setIsResetGlowing(false);
-    lastVibrateRef.current = 0;
-    soundEngine.playWrong();
-    spawnExplosion(probe.pos.x, probe.pos.y, '#f43f5e', 28);
-    setStreakCount(0);
-
-    clearTimeout(resetTimerRef.current);
-    setStatusBanner({
-      text: `IMPACT! Probe #${missionAttemptsRef.current} destroyed`,
-      type: 'crash',
-    });
-    resetTimerRef.current = setTimeout(() => {
-      resetProbeToLauncher();
-      setStatusBanner({ text: 'Probe ready at launch pad.', type: 'info' });
-    }, 850);
-  };
-
-  // Handle deep space escape (unlimited lives - resets probe to launchpad)
-  const handleMissionLost = () => {
-    clearTimeout(flightTimeoutRef.current);
-    setIsResetGlowing(false);
-    lastVibrateRef.current = 0;
-    soundEngine.playWrong();
-    setStreakCount(0);
-
-    clearTimeout(resetTimerRef.current);
-    setStatusBanner({
-      text: `DEEP SPACE DRIFT! Probe #${missionAttemptsRef.current} lost`,
-      type: 'crash',
-    });
-    resetTimerRef.current = setTimeout(() => {
-      resetProbeToLauncher();
-      setStatusBanner({ text: 'Probe ready at launch pad.', type: 'info' });
-    }, 850);
-  };
-
-  // Convert client touch/mouse event to canvas coordinates
+  // Convert client pointer event to logical 400x480 canvas coordinates
   const getCanvasCoords = (e) => {
     const canvas = canvasRef.current;
     if (!canvas || !e) return null;
     const rect = canvas.getBoundingClientRect();
-    let clientX = e.clientX;
-    let clientY = e.clientY;
-    if (e.touches && e.touches.length > 0) {
-      clientX = e.touches[0].clientX;
-      clientY = e.touches[0].clientY;
-    } else if (e.changedTouches && e.changedTouches.length > 0) {
-      clientX = e.changedTouches[0].clientX;
-      clientY = e.changedTouches[0].clientY;
-    }
-    if (clientX === undefined || clientY === undefined) return null;
+    if (!rect.width || !rect.height) return null;
+    if (e.clientX === undefined || e.clientY === undefined) return null;
     return {
-      x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
-      y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+      x: ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
     };
   };
 
-  // Touch & Mouse Input Handlers
+  // Unified Pointer Event Handlers (Drag-Anywhere Relative Slingshot)
   const handlePointerDown = (e) => {
     if (isDraggingRef.current) return;
     if (gameState !== 'playing') return;
@@ -836,37 +1179,50 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
 
     const coords = getCanvasCoords(e);
     if (!coords) return;
-    const distToLauncher = Math.hypot(coords.x - mission.launcher.x, coords.y - mission.launcher.y);
 
-    // Allow dragging if pressed within 70px of launcher
-    if (distToLauncher < 70) {
-      isDraggingRef.current = true;
-      dragStartRef.current = { ...mission.launcher };
-      dragCurrentRef.current = { ...coords };
-      soundEngine.playTap();
+    const distToLauncher = Math.hypot(
+      coords.x - mission.launcher.x,
+      coords.y - mission.launcher.y
+    );
 
-      // Enable pointer capture on desktop so dragging outside the canvas tracks properly
-      if (e.currentTarget?.setPointerCapture && e.pointerId !== undefined) {
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch (_) {}
-      }
+    isDraggingRef.current = true;
+    // Direct anchor if grabbing near the pad; relative anchor if touching anywhere else on canvas
+    dragStartRef.current =
+      distToLauncher <= 36 ? { ...mission.launcher } : { ...coords };
+    dragCurrentRef.current = { ...coords };
+    lastTensionBucketRef.current = 0;
+    soundEngine.playTap();
+
+    if (e.currentTarget?.setPointerCapture && e.pointerId !== undefined) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch (_) {}
     }
   };
 
   const handlePointerMove = (e) => {
-    if (!isDraggingRef.current) return;
+    if (!isDraggingRef.current || !dragStartRef.current) return;
     const coords = getCanvasCoords(e);
-    if (coords) {
-      dragCurrentRef.current = coords;
+    if (!coords) return;
+    dragCurrentRef.current = coords;
+
+    const vel = calculateLaunchVelocity(
+      dragStartRef.current,
+      coords,
+      MAX_DRAG_RADIUS,
+      LAUNCH_SPEED_FACTOR
+    );
+    const bucket = Math.floor((vel.power || 0) * 10);
+    if (vel.active && bucket !== lastTensionBucketRef.current) {
+      lastTensionBucketRef.current = bucket;
+      soundEngine.playSlingshotTension(vel.power);
     }
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = useCallback((e) => {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
 
-    // Release pointer capture if held
     if (e?.currentTarget?.releasePointerCapture && e?.pointerId !== undefined) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -881,25 +1237,34 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     }
 
     const mission = currentMissionRef.current;
-    if (!mission || !dragCurrentRef.current) {
-      return;
-    }
+    const anchor = dragStartRef.current;
+    const current = dragCurrentRef.current;
+
+    dragStartRef.current = null;
+    dragCurrentRef.current = null;
+
+    if (!mission || !anchor || !current) return;
 
     const launchVel = calculateLaunchVelocity(
-      mission.launcher,
-      dragCurrentRef.current,
+      anchor,
+      current,
       MAX_DRAG_RADIUS,
       LAUNCH_SPEED_FACTOR
     );
 
-    dragCurrentRef.current = null;
-
     if (launchVel.active && launchVel.power > 0.08) {
-      soundEngine.playTap();
+      soundEngine.playProbeLaunch(launchVel.power);
       setTotalProbesUsed((p) => p + 1);
       totalProbesUsedRef.current += 1;
       setMissionAttempts((a) => a + 1);
       missionAttemptsRef.current += 1;
+
+      activeLaunchMetaRef.current = {
+        angle: launchVel.angle,
+        pullDist: launchVel.pullDist,
+        powerPct: launchVel.powerPct,
+        angleDeg: launchVel.angleDeg,
+      };
 
       probeStateRef.current = {
         pos: { ...mission.launcher },
@@ -909,147 +1274,74 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
         status: 'in_flight',
       };
 
-      // Clear banner during flight (don't show "Probe in orbital transit")
       setStatusBanner(null);
 
-      // After 10000ms timeout, start glowing the reset button instead of aborting
+      // Fallback 10s glow timer for trapped stable circular orbits
       setIsResetGlowing(false);
+      isResetGlowingRef.current = false;
+      hasFlightTimedOutRef.current = false;
       clearTimeout(flightTimeoutRef.current);
       flightTimeoutRef.current = setTimeout(() => {
         if (probeStateRef.current?.status === 'in_flight') {
+          hasFlightTimedOutRef.current = true;
+          isResetGlowingRef.current = true;
           setIsResetGlowing(true);
         }
       }, 10000);
     }
-  };
+  }, []);
 
-  // Window listeners so dragging cursor outside canvas continues to track and release seamlessly
+  // Window pointer listeners for drags leaving canvas bounds
   useEffect(() => {
-    const handleWindowPointerMove = (e) => {
+    const onWinMove = (e) => {
       if (!isDraggingRef.current) return;
       const coords = getCanvasCoords(e);
       if (coords) {
         dragCurrentRef.current = coords;
       }
     };
-
-    const handleWindowPointerUp = (e) => {
+    const onWinUp = (e) => {
       if (!isDraggingRef.current) return;
       handlePointerUp(e);
     };
 
-    window.addEventListener('pointermove', handleWindowPointerMove);
-    window.addEventListener('pointerup', handleWindowPointerUp);
-    window.addEventListener('pointercancel', handleWindowPointerUp);
-    window.addEventListener('mousemove', handleWindowPointerMove);
-    window.addEventListener('mouseup', handleWindowPointerUp);
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinUp);
 
     return () => {
-      window.removeEventListener('pointermove', handleWindowPointerMove);
-      window.removeEventListener('pointerup', handleWindowPointerUp);
-      window.removeEventListener('pointercancel', handleWindowPointerUp);
-      window.removeEventListener('mousemove', handleWindowPointerMove);
-      window.removeEventListener('mouseup', handleWindowPointerUp);
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinUp);
     };
-  }, []);
+  }, [handlePointerUp]);
 
-  // Manual launcher abort / reset button (unlimited lives - simply resets probe)
+  // Manual launcher abort / reset button
   const handleAbortFlight = () => {
     clearTimeout(flightTimeoutRef.current);
     setIsResetGlowing(false);
+    isResetGlowingRef.current = false;
+    hasFlightTimedOutRef.current = false;
     if (probeStateRef.current?.status === 'in_flight') {
+      recordGhostFromProbe(probeStateRef.current);
       soundEngine.playTap();
       clearTimeout(resetTimerRef.current);
       resetProbeToLauncher();
       setStatusBanner({
-        text: `Probe #${missionAttemptsRef.current} aborted — Ready at launchpad.`,
+        text: `Probe #${missionAttemptsRef.current} recalled — adjust & relaunch`,
         type: 'info',
       });
     } else {
       soundEngine.playTap();
       resetProbeToLauncher();
-      setStatusBanner({ text: 'Probe ready at launch pad.', type: 'info' });
+      setStatusBanner({ text: 'Probe ready at launch pad', type: 'info' });
     }
   };
 
-  // Share score card
-  const handleShare = async () => {
+  // End Infinite run voluntarily to view Scorecard & Share
+  const handleEndInfiniteRun = () => {
     soundEngine.playTap();
-    const challenge = encodeChallenge('orbitdrop', getDailySeed(), score, totalProbesUsed);
-    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
-    const challengeUrl = `${origin}/orbitdrop?c=${challenge}`;
-
-    const dateStr = activeDateKey || getTodayKey();
-    const rating = getRating();
-    const totalSlingshots = missionHistory.reduce(
-      (acc, m) => acc + (m.slingshotBonus > 0 ? Math.round(m.slingshotBonus / 250) : 0),
-      0
-    );
-
-    const emojiGrid = missionHistory
-      .map((m) => {
-        if (!m.success) return '🟥';
-        if (m.attempts === 1) return '🟩';
-        if (m.attempts <= 3) return '🟨';
-        if (m.attempts <= 9) return '🟧';
-        return '🟥';
-      })
-      .join(' ');
-
-    const missionLine =
-      mode === 'daily'
-        ? `Daily Mission Completed with ${totalProbesUsed} Probes • ${totalSlingshots} Slingshots`
-        : `Mission Patrol Completed with ${totalProbesUsed} Probes • ${totalSlingshots} Slingshots`;
-
-    const lines = [
-      `🪐 ORBITDROP #${dateStr} ⚡ minty.red`,
-      `Rank: ${rating.title} (${score.toLocaleString()} pts)`,
-      missionLine,
-      emojiGrid,
-    ];
-
-    if (stats.currentStreak > 1 && mode === 'daily') {
-      lines.push(`🔥 ${stats.currentStreak} Day Streak`);
-    }
-
-    lines.push(`Can you beat my trajectory? 👉 ${challengeUrl}`);
-    const text = lines.join('\n');
-
-    const result = await shareResult({
-      gameTitle: 'OrbitDrop',
-      score,
-      total: TOTAL_MISSIONS,
-      timeSeconds: totalProbesUsed,
-      streak: stats.currentStreak,
-      history: missionHistory.map((m) => ({ correct: m.success })),
-      challengeCode: challenge,
-      customText: text,
-    });
-
-    if (result.success) {
-      setShareNotice('Score card copied to clipboard!');
-      setTimeout(() => setShareNotice(null), 3000);
-    }
-  };
-
-  // Generate 1v1 challenge link
-  const handleCreateChallenge = async () => {
-    soundEngine.playTap();
-    const challengeSeed = Date.now();
-    const code = encodeChallenge(
-      'orbitdrop',
-      challengeSeed,
-      score,
-      totalProbesUsed
-    );
-    const challengeUrl = `${window.location.origin}/orbitdrop?c=${code}`;
-    const copied = await copyShareText(
-      `🪐 Can you beat my OrbitDrop score of ${score} pts (${totalProbesUsed} Probes)? Challenge: ${challengeUrl}`
-    );
-    if (copied) {
-      setChallengeLinkCopied(true);
-      setTimeout(() => setChallengeLinkCopied(false), 3000);
-    }
+    finishGameSession(missionHistoryRef.current.some((m) => m.success));
   };
 
   // Helper to compute remaining hours/minutes until next daily seed
@@ -1062,15 +1354,6 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     const hours = Math.floor(diffMs / 3600000);
     const mins = Math.floor((diffMs % 3600000) / 60000);
     return `${hours}h ${mins}m`;
-  };
-
-  // Helper to compute local time for next daily reset (at 00:00 UTC)
-  const getLocalDailyResetTime = () => {
-    const now = new Date();
-    const midnight = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0)
-    );
-    return midnight.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   };
 
   // Rating and Rank calculation based on efficiency and mode
@@ -1102,20 +1385,105 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     return { title: 'Space Debris', color: 'text-slate-500', badge: 'D' };
   };
 
-  const isFullVictory =
-    mode === 'daily'
-      ? missionHistory.filter((m) => m.success).length === TOTAL_MISSIONS
-      : missionHistory.filter((m) => m.success).length > 0;
+  // Share score card
+  const handleShare = async () => {
+    soundEngine.playTap();
+    const seedForChallenge =
+      mode === 'challenge' && activeChallenge?.seed
+        ? activeChallenge.seed
+        : getDailySeed(activeDateKey);
+    const challenge = encodeChallenge('orbitdrop', seedForChallenge, score, totalProbesUsed);
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://minty.red';
+    const challengeUrl = `${origin}/orbitdrop?c=${challenge}`;
 
-  const isFlawless =
-    isFullVictory &&
-    mode === 'daily' &&
-    missionHistory.length === TOTAL_MISSIONS &&
-    missionHistory.every((m) => m.bullseye);
+    const dateStr = activeDateKey || getTodayKey();
+    const puzzleNum = getDailyPuzzleNumber(dateStr);
+    const headerTag =
+      mode === 'infinite'
+        ? 'INFINITE'
+        : puzzleNum
+        ? `#${puzzleNum}`
+        : `#${dateStr}`;
+    const rating = getRating();
+    const totalSlingshots = missionHistory.reduce(
+      (acc, m) => acc + (m.slingshotBonus > 0 ? Math.round(m.slingshotBonus / 250) : 0),
+      0
+    );
 
-  const isDailyLocked = mode === 'daily' && stats.todayCompleted && !(isDevMode || isDevSite());
+    const emojiGrid = missionHistory
+      .map((m) => {
+        if (!m.success) return '🟥';
+        if (m.attempts === 1) return '🟩';
+        if (m.attempts <= 3) return '🟨';
+        if (m.attempts <= 9) return '🟧';
+        return '🟥';
+      })
+      .join(' ');
 
-  // Equip a theme
+    const missionLine =
+      mode === 'infinite'
+        ? `${missionHistory.filter((m) => m.success).length} Sectors • ${totalProbesUsed} Probes${totalSlingshots > 0 ? ` • ${totalSlingshots} Orbits` : ''}`
+        : `${totalProbesUsed} Probes (Par ${PAR_PROBES})${totalSlingshots > 0 ? ` • ${totalSlingshots} Orbits` : ''}`;
+
+    const lines = [
+      `🪐 ORBITDROP ${headerTag} ⚡ minty.red`,
+      `${rating.badge} • ${rating.title} (${score.toLocaleString()} pts)`,
+      missionLine,
+      emojiGrid,
+    ];
+
+    if (stats.currentStreak > 1 && mode === 'daily') {
+      lines.push(`🔥 ${stats.currentStreak} Day Streak`);
+    }
+
+    lines.push(`Beat my trajectory 👉 ${challengeUrl}`);
+    const text = lines.join('\n');
+
+    const result = await shareResult({
+      gameTitle: 'OrbitDrop',
+      score,
+      total: mode === 'infinite' ? missionHistory.length : TOTAL_MISSIONS,
+      timeSeconds: totalProbesUsed,
+      streak: stats.currentStreak,
+      history: missionHistory.map((m) => ({ correct: m.success })),
+      challengeCode: challenge,
+      customText: text,
+    });
+
+    if (result.success) {
+      setShareNotice(
+        result.method === 'native' ? 'Flight log shared!' : 'Score card copied to clipboard!'
+      );
+      setTimeout(() => setShareNotice(null), 3000);
+    }
+  };
+
+  // Generate 1v1 challenge link (uses current daily/challenge seed so friend plays the exact same 5 missions)
+  const handleCreateChallenge = async () => {
+    soundEngine.playTap();
+    const challengeSeed =
+      mode === 'challenge' && activeChallenge?.seed
+        ? activeChallenge.seed
+        : getDailySeed(activeDateKey);
+    const code = encodeChallenge('orbitdrop', challengeSeed, score, totalProbesUsed);
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://minty.red';
+    const challengeUrl = `${origin}/orbitdrop?c=${code}`;
+    const copied = await copyShareText(
+      `🪐 OrbitDrop 1v1 Challenge: Can you beat ${score.toLocaleString()} pts (${totalProbesUsed} probes) on the exact same 5 orbits? 👉 ${challengeUrl}`
+    );
+    if (copied) {
+      setChallengeLinkCopied(true);
+      setTimeout(() => setChallengeLinkCopied(false), 3000);
+    }
+  };
+
+  // Equip a theme (Arcade Pass holders unlock all themes immediately!)
   const handleEquipTheme = (themeId) => {
     const targetTheme = ORBIT_THEMES[themeId];
     if (!targetTheme) {
@@ -1124,7 +1492,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     }
 
     const isDev = isDevMode || isDevSite();
-    const isUnlocked = customization.unlockedThemes?.includes(themeId) || themeId === 'default' || isDev;
+    const isUnlocked =
+      isPassHolder ||
+      isDev ||
+      themeId === 'default' ||
+      customization.unlockedThemes?.includes(themeId);
     if (!isUnlocked) {
       soundEngine.playWrong();
       return;
@@ -1136,7 +1508,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
       activeTheme: themeId,
       unlockedThemes: isDev
         ? Object.keys(ORBIT_THEMES)
-        : (customization.unlockedThemes || ['default']),
+        : customization.unlockedThemes || ['default'],
     };
     setCustomization(updated);
     try {
@@ -1144,284 +1516,220 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
     } catch (_) {}
   };
 
+  const clearedCount = missionHistory.filter((m) => m.success).length;
+  const isFullVictory =
+    mode === 'infinite' ? clearedCount > 0 : clearedCount === TOTAL_MISSIONS;
+
+  const isFlawless =
+    isFullVictory &&
+    (mode === 'daily' || mode === 'challenge') &&
+    missionHistory.length === TOTAL_MISSIONS &&
+    missionHistory.every((m) => m.bullseye);
+
+  // Accurate, truthful hit-rate metric across both Daily and Infinite modes
+  const hitRatePct =
+    totalProbesUsed > 0 ? Math.min(100, Math.round((clearedCount / totalProbesUsed) * 100)) : 0;
+
+  // Challenge verdict calculation
+  const challengeOutcome =
+    mode === 'challenge' && activeChallenge
+      ? score > activeChallenge.challengerScore ||
+        (score === activeChallenge.challengerScore &&
+          totalProbesUsed < activeChallenge.challengerTime)
+        ? 'win'
+        : score === activeChallenge.challengerScore &&
+          totalProbesUsed === activeChallenge.challengerTime
+        ? 'tie'
+        : 'loss'
+      : null;
+
+  const todayPuzzleNum = getDailyPuzzleNumber(activeDateKey || getTodayKey());
+
   return (
     <div
       className="w-full min-h-[100dvh] font-sans antialiased text-slate-100 flex flex-col items-center transition-colors duration-500 relative overflow-x-hidden"
       style={{
         backgroundColor: '#07090e',
-        backgroundImage: `radial-gradient(circle at 50% 12%, ${currentTheme.menuBgTint || 'rgba(56, 189, 248, 0.15)'} 0%, transparent 65%)`,
+        backgroundImage: `radial-gradient(circle at 50% 10%, ${currentTheme.menuBgTint || 'rgba(56, 189, 248, 0.14)'} 0%, transparent 62%)`,
       }}
     >
       <ConfettiCanvas active={showConfetti} />
 
-      {/* Celebratory Theme Unlock Notification Toast */}
+      {/* Sleek Glassmorphic Theme Unlock Toast (Compact & Actionable) */}
       {ENABLE_CUSTOM_THEMES && unlockToast && (
-        <div className="fixed top-14 z-50 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-2xl bg-[#0c101a]/95 border-2 border-amber-400/90 shadow-[0_0_25px_rgba(251,191,36,0.5)] backdrop-blur text-white flex items-center gap-3 animate-in slide-in-from-top-4 duration-300">
-          <Sparkles className="w-5 h-5 text-amber-400 animate-spin" />
-          <div className="text-left">
-            <div className="text-[10px] uppercase font-bold text-amber-400 tracking-wider">
-              New Customization Unlocked!
-            </div>
-            <div className="text-xs font-black text-white">
-              {unlockToast.name} <span className="text-[10px] text-amber-300 font-mono">({unlockToast.badge})</span>
-            </div>
+        <div
+          role="status"
+          className="fixed top-14 z-50 left-1/2 -translate-x-1/2 max-w-[92vw] sm:max-w-sm px-3 py-2 rounded-full bg-slate-950/92 backdrop-blur-md text-white flex items-center gap-2.5 shadow-xl animate-in fade-in slide-in-from-top-3 duration-200"
+          style={{
+            border: `1px solid ${unlockToast.accentColor}70`,
+            boxShadow: `0 8px 24px -6px ${unlockToast.shadowColor}55`,
+          }}
+        >
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{
+              backgroundColor: unlockToast.probeColor,
+              boxShadow: `0 0 8px ${unlockToast.probeColor}`,
+            }}
+          />
+          <div className="text-xs font-semibold text-slate-100 truncate">
+            <span className="text-slate-400 font-medium">Unlocked </span>
+            <span className="font-bold text-white">{unlockToast.name}</span>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              handleEquipTheme(unlockToast.id);
+              setUnlockToast(null);
+            }}
+            className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-slate-950 shrink-0 transition-transform active:scale-95"
+            style={{ backgroundColor: unlockToast.probeColor }}
+          >
+            Equip
+          </button>
+          <button
+            type="button"
+            onClick={() => setUnlockToast(null)}
+            className="p-0.5 rounded-full text-slate-400 hover:text-white transition-colors shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Main Top Navigation */}
       <NavBar
         title="OrbitDrop"
-        subtitle={(isDevMode || isDevSite()) ? 'DEV MODE • Micro-Gravity' : 'Micro-Gravity Slingshot'}
+        subtitle={
+          isDevMode || isDevSite()
+            ? 'DEV MODE • Gravity Slingshot'
+            : todayPuzzleNum && mode === 'daily' && !activeDateKey
+            ? `Daily #${todayPuzzleNum} • Gravity Slingshot`
+            : 'Micro-Gravity Slingshot'
+        }
         streak={stats.currentStreak}
         onHome={onHome}
       />
 
-      <div className="w-full max-w-md mx-auto px-4 py-2 flex flex-col flex-1 pb-10">
-        {/* --- MENU STATE --- */}
-        {gameState === 'menu' && (
-          <div className="flex-1 flex flex-col justify-center space-y-5 text-center animate-in fade-in duration-300">
-            {/* Header Badge */}
-            <div className="space-y-1.5">
-              <div
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide transition-all"
-                style={{
-                  backgroundColor: `${currentTheme.accentColor}18`,
-                  borderColor: `${currentTheme.accentColor}44`,
-                  borderWidth: '1px',
-                  color: currentTheme.accentColor,
-                }}
-              >
-                <Orbit className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: '6s', color: currentTheme.accentColor }} />
-                <span>Keplerian Gravity Physics</span>
-              </div>
-
-              {/* Title with secret 5-tap Dev Mode activation */}
-              <h2
-                onClick={handleTitleTap}
-                className="text-3xl font-black tracking-tight text-white uppercase select-none cursor-pointer active:scale-95 transition-transform"
-                style={{
-                  textShadow: `0 0 24px ${currentTheme.shadowColor}66`,
-                }}
-                title="Tap 5 times to toggle Dev Mode"
-              >
-                OrbitDrop
-              </h2>
-
-              {(isDevMode || isDevSite()) && (
-                <div className="text-[10px] text-amber-400 font-mono font-bold tracking-wider">
-                  ⚡ [DEV MODE ACTIVE • DAILY LOCK BYPASS • ALL SKINS UNLOCKED]
-                </div>
-              )}
-
-              <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
-                Slingshot micro-probes through progressive celestial gravity wells. Unlimited launches. Maximize your score through launch efficiency!
-              </p>
-
-              {/* Theme / Skins Quick Access Button */}
-              {ENABLE_CUSTOM_THEMES && (
-                <div className="pt-1">
-                  <button
-                    onClick={() => setShowSettings(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border text-xs font-semibold text-slate-200 transition-all active:scale-95 shadow-md"
-                    style={{
-                      borderColor: `${currentTheme.accentColor}55`,
-                      boxShadow: `0 0 14px ${currentTheme.shadowColor}22`,
-                    }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: currentTheme.probeColor }} />
-                    <span>Theme: {currentTheme.name}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Mode Selection Cards */}
-            <div className="grid grid-cols-1 gap-2.5 text-left">
-              {/* Daily Expedition Mode */}
-              <button
-                onClick={() => setMode('daily')}
-                className={`p-3.5 rounded-2xl border transition-all active:scale-[0.98] ${
-                  mode === 'daily'
-                    ? 'border shadow-lg'
-                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
-                }`}
-                style={
-                  mode === 'daily'
-                    ? {
-                        borderColor: `${currentTheme.accentColor}77`,
-                        backgroundColor: `${currentTheme.accentColor}15`,
-                        boxShadow: `0 0 16px ${currentTheme.shadowColor}20`,
-                      }
-                    : undefined
-                }
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="p-2 rounded-xl transition-colors"
-                      style={{
-                        backgroundColor: `${currentTheme.accentColor}25`,
-                        color: currentTheme.accentColor,
-                      }}
-                    >
-                      <Flame className="w-5 h-5" style={{ color: currentTheme.accentColor }} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                        Daily Expedition
-                        {stats.todayCompleted && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold">
-                            Completed
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {stats.todayCompleted && !(isDevMode || isDevSite())
-                          ? `Completed for today • Resets in ${getTimeUntilMidnightUTC()}`
-                          : '5 curated daily missions. Scored on precision & probe efficiency.'}
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              </button>
-
-              {/* Infinite / Endless Expedition Mode */}
-              <button
-                onClick={() => setMode('infinite')}
-                className={`p-3.5 rounded-2xl border transition-all active:scale-[0.98] ${
-                  mode === 'infinite'
-                    ? 'border shadow-lg'
-                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
-                }`}
-                style={
-                  mode === 'infinite'
-                    ? {
-                        borderColor: `${currentTheme.accentColor}77`,
-                        backgroundColor: `${currentTheme.accentColor}15`,
-                        boxShadow: `0 0 16px ${currentTheme.shadowColor}20`,
-                      }
-                    : undefined
-                }
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="p-2 rounded-xl transition-colors"
-                      style={{
-                        backgroundColor: `${currentTheme.accentColor}25`,
-                        color: currentTheme.accentColor,
-                      }}
-                    >
-                      <InfinityIcon className="w-5 h-5" style={{ color: currentTheme.accentColor }} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                        Infinite Sectors
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-semibold">
-                          Endless
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Unlimited celestial sectors. Test your endurance!
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400" />
-                </div>
-              </button>
-            </div>
-
-            {/* Launch Primary Action Button */}
-            {isDailyLocked ? (
-              <div className="space-y-2">
-                <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300">
-                  <span className="text-emerald-400 font-bold">✓ Daily Expedition complete!</span>
-                  <div className="text-slate-400 text-[11px] mt-0.5">
-                    Next daily resets at {getLocalDailyResetTime()} (in {getTimeUntilMidnightUTC()}).
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    const check = canPlayInfiniteMode('orbitdrop', isPassHolder);
-                    if (!check.allowed) {
-                      openPassModal('plans', "You've used today's free Infinite sector. Unlock unlimited Infinite play with the Arcade Pass.");
-                      return;
-                    }
-                    incrementDailyInfinitePlays('orbitdrop');
-                    setMode('infinite');
-                    initGameSession('infinite');
-                  }}
-                  className={`w-full py-4 rounded-2xl bg-gradient-to-r ${currentTheme.buttonGrad || 'from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400'} text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg active:scale-98 transition-all flex items-center justify-center gap-2`}
-                  style={{
-                    boxShadow: `0 0 20px ${currentTheme.shadowColor}35`,
-                  }}
-                >
-                  <Play className="w-5 h-5 fill-slate-950" />
-                  <span>Play Infinite Sectors</span>
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => {
-                  if (mode === 'infinite') {
-                    const check = canPlayInfiniteMode('orbitdrop', isPassHolder);
-                    if (!check.allowed) {
-                      openPassModal('plans', "You've used today's free Infinite sector. Unlock unlimited Infinite play with the Arcade Pass.");
-                      return;
-                    }
-                    incrementDailyInfinitePlays('orbitdrop');
-                  }
-                  initGameSession(mode);
-                }}
-                className={`w-full py-4 rounded-2xl bg-gradient-to-r ${currentTheme.buttonGrad || 'from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400'} text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg active:scale-98 transition-all flex items-center justify-center gap-2`}
-                style={{
-                  boxShadow: `0 0 20px ${currentTheme.shadowColor}35`,
-                }}
-              >
-                <Play className="w-5 h-5 fill-slate-950" />
-                <span>
-                  {mode === 'daily'
-                    ? stats.todayCompleted
-                      ? (isDevMode || isDevSite())
-                        ? 'Replay Daily Expedition'
-                        : 'Launch Daily Expedition'
-                      : 'Launch Daily Expedition'
-                    : 'Launch Infinite Sectors'}
-                </span>
-              </button>
-            )}
-
-            {/* Secondary Action: Daily Archive */}
-            <button
-              type="button"
-              onClick={() => setShowArchive(true)}
-              className="w-full py-3.5 rounded-2xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-amber-500/40 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider shadow transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-            >
-              <Calendar className="w-4 h-4 text-amber-400" />
-              <span>Daily Archive</span>
-            </button>
-
-            {/* Menu Bottom Ad Banner */}
-            <div className="pt-2">
-              <AdBanner game="orbitdrop" onSelectGame={onSelectGame} />
-            </div>
-          </div>
-        )}
-
-        {/* --- PLAYING STATE --- */}
+      <div className="w-full max-w-md mx-auto px-4 py-2 flex flex-col flex-1 pb-8">
+        {/* --- INSTANT PLAY: PLAYING STATE --- */}
         {gameState === 'playing' && (
           <div className="flex-1 flex flex-col space-y-2">
+            {/* Compact Mode Switcher & Utility Strip */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              {/* Mode Segmented Control */}
+              <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mode === 'daily' && !activeDateKey && gameState === 'playing') return;
+                    handleLaunchDaily(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    mode === 'daily' || mode === 'challenge'
+                      ? 'bg-slate-800 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Flame
+                    className="w-3 h-3"
+                    style={
+                      mode === 'daily' || mode === 'challenge'
+                        ? { color: currentTheme.accentColor }
+                        : undefined
+                    }
+                  />
+                  <span>
+                    {activeDateKey
+                      ? activeDateKey.slice(5)
+                      : todayPuzzleNum
+                      ? `Daily #${todayPuzzleNum}`
+                      : 'Daily'}
+                  </span>
+                  {stats.todayCompleted && !activeDateKey && mode !== 'challenge' && (
+                    <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mode === 'infinite' && gameState === 'playing') return;
+                    handleLaunchInfinite();
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    mode === 'infinite'
+                      ? 'bg-slate-800 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <InfinityIcon
+                    className="w-3 h-3"
+                    style={mode === 'infinite' ? { color: currentTheme.accentColor } : undefined}
+                  />
+                  <span>Infinite</span>
+                </button>
+              </div>
+
+              {/* Compact Utility Buttons: Archive & Themes */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playTap();
+                    setShowArchive(true);
+                  }}
+                  className="px-2 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95"
+                  title="Daily Archive"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Archive</span>
+                </button>
+
+                {ENABLE_CUSTOM_THEMES && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setShowSettings(true);
+                    }}
+                    className="px-2 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95"
+                    title="Orbital Themes & Skins"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: currentTheme.probeColor }} />
+                    <span className="hidden sm:inline">Themes</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Active 1v1 Challenge Banner */}
+            {mode === 'challenge' && activeChallenge && (
+              <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-1.5 font-bold text-amber-300">
+                  <Swords className="w-3.5 h-3.5 shrink-0" />
+                  <span>1v1 Challenge</span>
+                </div>
+                <div className="font-mono text-amber-200 font-semibold">
+                  Beat {activeChallenge.challengerScore.toLocaleString()} pts ({activeChallenge.challengerTime}p)
+                </div>
+              </div>
+            )}
+
             {/* Mission & Session Status Bar */}
-            <div className="flex items-center justify-between px-1 py-1 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-slate-400 font-bold uppercase">
+            <div className="flex items-center justify-between px-1 py-0.5 text-xs">
+              <button
+                type="button"
+                onClick={handleTitleTap}
+                className="flex items-center gap-1.5 text-left select-none"
+                title="Tap 5 times to toggle Dev Mode"
+              >
+                <span className="font-mono text-slate-300 font-bold uppercase text-[11px]">
                   {mode === 'infinite'
                     ? `SECTOR ${currentMissionIdx + 1}`
                     : `MISSION ${currentMissionIdx + 1}/${TOTAL_MISSIONS}`}
                 </span>
-              </div>
+              </button>
 
               {/* Probe Efficiency Counter */}
               <div
@@ -1429,25 +1737,42 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                 style={{ borderColor: `${currentTheme.accentColor}44` }}
               >
                 <Orbit className="w-3.5 h-3.5" style={{ color: currentTheme.accentColor }} />
-                <span className="text-[10px] uppercase font-bold text-slate-400">Probe:</span>
-                <span className="font-mono font-black text-xs" style={{ color: currentTheme.accentColor }}>
+                <span className="text-[10px] uppercase font-bold text-slate-400">Shot:</span>
+                <span
+                  className="font-mono font-black text-xs"
+                  style={{ color: currentTheme.accentColor }}
+                >
                   {missionAttempts + (probeStateRef.current?.status === 'in_flight' ? 0 : 1)}
                 </span>
                 <span className="text-[10px] text-slate-500 font-semibold">
-                  • Total: <span className="font-mono font-bold" style={{ color: currentTheme.accentColor }}>{totalProbesUsed}</span>
+                  • Total:{' '}
+                  <span
+                    className="font-mono font-bold"
+                    style={{ color: currentTheme.accentColor }}
+                  >
+                    {totalProbesUsed}
+                  </span>
+                  {mode !== 'infinite' && (
+                    <span className="text-slate-600">/{PAR_PROBES}</span>
+                  )}
                 </span>
               </div>
 
               {/* Current Score */}
               <div className="text-right">
-                <div className="text-[10px] uppercase text-slate-500 font-semibold">Score</div>
-                <div className="font-mono font-black text-sm" style={{ color: currentTheme.accentColor }}>
-                  {score}
+                <div className="text-[9px] uppercase text-slate-500 font-semibold leading-none">
+                  Score
+                </div>
+                <div
+                  className="font-mono font-black text-sm leading-tight"
+                  style={{ color: currentTheme.accentColor }}
+                >
+                  {score.toLocaleString()}
                 </div>
               </div>
             </div>
 
-            {/* Interactive HTML5 Canvas Viewport (Themed Frame) */}
+            {/* Interactive HTML5 Canvas Viewport (HiDPI Retina + Drag-Anywhere) */}
             <div
               className="relative w-full aspect-[400/480] rounded-3xl overflow-hidden bg-[#060810] select-none touch-none transition-all duration-500"
               style={{
@@ -1457,15 +1782,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
             >
               <canvas
                 ref={canvasRef}
-                width={CANVAS_WIDTH}
-                height={CANVAS_HEIGHT}
                 className="w-full h-full block cursor-crosshair touch-none"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                onMouseDown={handlePointerDown}
-                onTouchStart={handlePointerDown}
               />
 
               {/* Floating Mission Banner HUD */}
@@ -1474,10 +1795,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                   <div
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold tracking-wide backdrop-blur border shadow-lg animate-in fade-in duration-200 flex items-center gap-2 whitespace-nowrap ${
                       statusBanner.type === 'success'
-                        ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-300'
+                        ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300'
                         : statusBanner.type === 'crash'
-                        ? 'bg-rose-950/50 border-rose-500/60 text-rose-300'
-                        : 'bg-slate-900/60 border-slate-700/60 text-slate-200'
+                        ? 'bg-rose-950/60 border-rose-500/60 text-rose-300'
+                        : 'bg-slate-900/70 border-slate-700/60 text-slate-200'
                     }`}
                     style={
                       statusBanner.type === 'info'
@@ -1495,15 +1816,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
             </div>
 
             {/* Quick Controls Bar */}
-            <div className="flex items-center justify-between pt-1 px-1">
+            <div className="flex items-center justify-between pt-0.5 px-1">
               {/* Mission Progress Indicators */}
               <div className="flex items-center gap-1.5">
-                {mode === 'daily' ? (
+                {mode !== 'infinite' ? (
                   Array.from({ length: TOTAL_MISSIONS }).map((_, i) => {
                     const hist = missionHistory[i];
                     let dotClass = 'border-slate-700 bg-slate-900 text-slate-600';
                     if (hist) {
-                      dotClass = hist.success
+                      dotClass = hist.bullseye
+                        ? 'border-amber-400 bg-amber-400/20 text-amber-300'
+                        : hist.success
                         ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400'
                         : 'border-rose-500 bg-rose-500/20 text-rose-400';
                     } else if (i === currentMissionIdx) {
@@ -1519,21 +1842,33 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                     );
                   })
                 ) : (
-                  <div
-                    className="text-xs font-mono font-bold"
-                    style={{ color: currentTheme.accentColor }}
-                  >
-                    Sectors Cleared: {missionHistory.filter((m) => m.success).length}
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="text-xs font-mono font-bold"
+                      style={{ color: currentTheme.accentColor }}
+                    >
+                      Cleared: {clearedCount}
+                    </span>
+                    {clearedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleEndInfiniteRun}
+                        className="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-semibold text-slate-300 hover:text-white transition-colors"
+                      >
+                        Finish Run
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* Manual Abort/Reset Button for in-flight probes */}
+              {/* Manual Abort/Reset Button (glows promptly on substantial off-screen escape) */}
               <button
+                type="button"
                 onClick={handleAbortFlight}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 ${
                   isResetGlowing
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.6)] animate-pulse hover:bg-amber-500/30 hover:text-amber-200'
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.55)] animate-pulse hover:bg-amber-500/30 hover:text-amber-200'
                     : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
                 }`}
               >
@@ -1542,16 +1877,18 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
               </button>
             </div>
 
-            {/* Bottom Ad Banner occupying open screen space */}
-            <div className="mt-auto pt-3">
-              <AdBanner game="orbitdrop" onSelectGame={onSelectGame} />
-            </div>
+            {/* Subtle Mission Brief Line (cleanly uses crafted level flavor text, zero ad overlap) */}
+            {activeMission?.brief && (
+              <p className="text-[11px] text-slate-400 text-center px-2 pt-0.5 leading-snug">
+                {activeMission.brief}
+              </p>
+            )}
           </div>
         )}
 
-        {/* --- GAME OVER STATE --- */}
+        {/* --- GAME OVER / SCORECARD STATE --- */}
         {gameState === 'gameover' && (
-          <div className="flex-1 flex flex-col justify-center space-y-4 text-center animate-in zoom-in-95 duration-300">
+          <div className="flex-1 flex flex-col justify-center space-y-3.5 text-center animate-in zoom-in-95 duration-300 pt-1">
             {/* Header Title */}
             <div className="space-y-1">
               <span
@@ -1559,9 +1896,21 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                   isFullVictory ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
-                {isFullVictory ? 'Expedition Complete' : 'Expedition Terminated'}
+                {mode === 'challenge'
+                  ? '1v1 Orbital Duel Complete'
+                  : mode === 'infinite'
+                  ? 'Infinite Patrol Logged'
+                  : activeDateKey
+                  ? `Archive ${activeDateKey} Complete`
+                  : todayPuzzleNum
+                  ? `Daily Expedition #${todayPuzzleNum} Complete`
+                  : 'Expedition Complete'}
               </span>
-              <p className={`text-sm font-bold ${isFullVictory ? 'text-emerald-300' : 'text-rose-300'}`}>
+              <p
+                className={`text-sm font-bold ${
+                  isFullVictory ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
                 Rating: <span className={getRating().color}>{getRating().badge}</span>
               </p>
               <h2 className={`text-3xl font-black uppercase tracking-tight ${getRating().color}`}>
@@ -1569,23 +1918,57 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
               </h2>
             </div>
 
+            {/* 1v1 Challenge Verdict Card */}
+            {mode === 'challenge' && activeChallenge && (
+              <div
+                className={`p-3 rounded-2xl border text-xs flex items-center justify-between ${
+                  challengeOutcome === 'win'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : challengeOutcome === 'tie'
+                    ? 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  <Trophy className="w-4 h-4 shrink-0" />
+                  <span>
+                    {challengeOutcome === 'win'
+                      ? 'Challenge Beaten!'
+                      : challengeOutcome === 'tie'
+                      ? 'Exact Tie!'
+                      : 'Challenger Wins'}
+                  </span>
+                </div>
+                <span className="font-mono font-bold">
+                  You {score.toLocaleString()} vs {activeChallenge.challengerScore.toLocaleString()}
+                </span>
+              </div>
+            )}
+
             {/* Scorecard Card */}
             <div className="p-4 rounded-3xl bg-slate-900/90 border border-slate-800 space-y-3.5 shadow-xl">
-              <div className="grid grid-cols-2 gap-3 divide-x divide-slate-800">
+              <div className="grid grid-cols-3 gap-2 divide-x divide-slate-800">
                 <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                    Total Score
-                  </div>
-                  <div className="text-2xl font-black text-white font-mono">
+                  <div className="text-[10px] uppercase text-slate-500 font-semibold">Score</div>
+                  <div className="text-xl font-black text-white font-mono">
                     {score.toLocaleString()}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                    Accuracy
+                  <div className="text-[10px] uppercase text-slate-500 font-semibold">Probes</div>
+                  <div className="text-xl font-black text-sky-400 font-mono">
+                    {totalProbesUsed}
+                    {mode !== 'infinite' && (
+                      <span className="text-xs text-slate-500 font-semibold">/{PAR_PROBES}</span>
+                    )}
                   </div>
-                  <div className="text-2xl font-black text-emerald-400 font-mono">
-                    {Math.round((PAR_PROBES / Math.max(PAR_PROBES, totalProbesUsed)) * 100)}%
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-slate-500 font-semibold">
+                    Hit Rate
+                  </div>
+                  <div className="text-xl font-black text-emerald-400 font-mono">
+                    {hitRatePct}%
                   </div>
                 </div>
               </div>
@@ -1617,7 +2000,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                       </span>
                     </div>
                   )}
-                  {mode === 'daily' && isFullVictory && (
+                  {(mode === 'daily' || mode === 'challenge') && isFullVictory && (
                     <div className="flex justify-between text-sky-400">
                       <span>Launch Efficiency ({totalProbesUsed} probes):</span>
                       <span>+{calcEfficiencyBonus(totalProbesUsed).toLocaleString()} pts</span>
@@ -1638,103 +2021,151 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
 
               {/* Flawless 100% Ace Bonus Badge */}
               {isFlawless && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-2 animate-pulse">
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-400" />
-                  <span>Flawless 100%: +{FLAWLESS_BONUS} pts!</span>
+                  <span>Flawless 5/5 Ace: +{FLAWLESS_BONUS.toLocaleString()} pts!</span>
                 </div>
               )}
 
-              {/* Mission/Sector Attempt Log */}
-              <div className="space-y-1.5 pt-1">
-                <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider text-left px-1">
-                  {mode === 'infinite' ? 'Sectors Log:' : 'Missions Log:'}
-                </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {missionHistory.slice(0, 5).map((m, i) => (
-                    <div
-                      key={i}
-                      className="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex flex-col items-center justify-center text-center"
-                    >
-                      <span className="text-[9px] text-slate-500 font-semibold"># {i + 1}</span>
-                      <span className="text-base my-0.5">
-                        {m.bullseye ? (
-                          <Star className="size-4 text-amber-400" />
-                        ) : (
-                          <Check className="size-4 text-sky-400" />
-                        )}
+              {/* Mission/Sector Attempt Log (Un-truncated for Infinite Mode) */}
+              {missionHistory.length > 0 && (
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center justify-between text-[10px] uppercase font-bold text-slate-400 tracking-wider px-1">
+                    <span>{mode === 'infinite' ? `Sectors Log (${missionHistory.length}):` : 'Missions Log:'}</span>
+                    {mode === 'daily' && !activeDateKey && (
+                      <span className="text-slate-500 font-mono normal-case">
+                        Next daily in {getTimeUntilMidnightUTC()}
                       </span>
-                      <span
-                        className={`text-[9px] font-mono font-bold ${
-                          m.bullseye ? 'text-amber-400' : 'text-sky-400'
-                        }`}
+                    )}
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                    {missionHistory.map((m, i) => (
+                      <div
+                        key={i}
+                        className="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex flex-col items-center justify-center text-center"
                       >
-                        {m.attempts === 1 ? 'Perfect!' : `${m.attempts} tries`}
-                      </span>
-                    </div>
-                  ))}
+                        <span className="text-[9px] text-slate-500 font-semibold">#{i + 1}</span>
+                        <span className="text-base my-0.5">
+                          {m.bullseye ? (
+                            <Star className="size-4 text-amber-400" />
+                          ) : (
+                            <Check className="size-4 text-sky-400" />
+                          )}
+                        </span>
+                        <span
+                          className={`text-[9px] font-mono font-bold ${
+                            m.bullseye ? 'text-amber-400' : 'text-sky-400'
+                          }`}
+                        >
+                          {m.attempts === 1 ? 'Ace!' : `${m.attempts} tries`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Action Buttons */}
             <div className="space-y-2">
-              <button
-                onClick={handleShare}
-                className="w-full py-3 px-4 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-sky-500/20 active:scale-98 transition-all flex items-center justify-center gap-2"
-              >
-                <Share2 className="w-4 h-4" />
-                <span>Share Flight Log</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="py-3 px-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs tracking-wide shadow-lg shadow-sky-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Score</span>
+                </button>
 
-              {ENABLE_CUSTOM_THEMES ? (
-                <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleCreateChallenge}
+                  className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/35 font-bold text-xs tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                >
+                  <Swords className="w-4 h-4" />
+                  <span>{challengeLinkCopied ? 'Link Copied!' : '1v1 Challenge'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {mode === 'challenge' && activeChallenge ? (
                   <button
-                    onClick={() => setShowSettings(true)}
-                    className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                    type="button"
+                    onClick={() => initGameSession('challenge', null, activeChallenge)}
+                    className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
                   >
-                    <Sparkles className="w-4 h-4 text-sky-400" />
-                    <span>Skins & Themes</span>
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Rematch Seed</span>
                   </button>
-
+                ) : (
                   <button
+                    type="button"
                     onClick={() => {
-                      if (mode === 'daily' && !(isDevMode || isDevSite())) {
-                        initGameSession('infinite');
+                      if (mode === 'daily' && !isDailyLocked) {
+                        handleLaunchDaily(activeDateKey);
                       } else {
-                        initGameSession(mode);
+                        handleLaunchInfinite();
                       }
                     }}
                     className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
                   >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>
-                      {mode === 'daily'
-                        ? (isDevMode || isDevSite())
-                          ? 'Replay Daily'
-                          : 'Play Infinite'
-                        : 'Play Again'}
-                    </span>
+                    {mode === 'daily' && !isDailyLocked ? (
+                      <>
+                        <RotateCcw className="w-4 h-4" />
+                        <span>Replay Daily</span>
+                      </>
+                    ) : (
+                      <>
+                        <InfinityIcon className="w-4 h-4 text-cyan-400" />
+                        <span>{mode === 'infinite' ? 'New Infinite' : 'Play Infinite'}</span>
+                      </>
+                    )}
                   </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setShowArchive(true);
+                    }}
+                    className="py-3 px-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-bold text-xs flex items-center justify-center gap-1 transition-all active:scale-95"
+                    title="Daily Archive"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Archive</span>
+                  </button>
+
+                  {ENABLE_CUSTOM_THEMES && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playTap();
+                        setShowSettings(true);
+                      }}
+                      className="py-3 px-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-bold text-xs flex items-center justify-center gap-1 transition-all active:scale-95"
+                      title="Orbital Themes"
+                    >
+                      <Sparkles
+                        className="w-3.5 h-3.5"
+                        style={{ color: currentTheme.probeColor }}
+                      />
+                      <span>Themes</span>
+                    </button>
+                  )}
                 </div>
-              ) : (
+              </div>
+
+              {mode === 'challenge' && (
                 <button
-                  onClick={() => {
-                    if (mode === 'daily' && !(isDevMode || isDevSite())) {
-                      initGameSession('infinite');
-                    } else {
-                      initGameSession(mode);
-                    }
-                  }}
-                  className="w-full py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                  type="button"
+                  onClick={() => handleLaunchDaily(null)}
+                  className="w-full py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>
-                    {mode === 'daily'
-                      ? (isDevMode || isDevSite())
-                        ? 'Replay Daily'
-                        : 'Play Infinite'
-                      : 'Play Again'}
-                  </span>
+                  <Flame className="w-4 h-4" />
+                  <span>Play Today&apos;s Daily Expedition</span>
                 </button>
               )}
 
@@ -1745,31 +2176,74 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
               )}
             </div>
 
-            {/* Game Over Bottom Ad Banner */}
-            <div className="pt-1">
+            {/* High-Intent Arcade Pass Callout (for free players on minty.red) */}
+            {!isPassHolder && !isStandalone && !isItchHost && (
+              <button
+                type="button"
+                onClick={() =>
+                  openPassModal(
+                    'plans',
+                    'Go Ad-Free + Unlock Unlimited Infinite, Full Daily Archive & All 7 Orbital Themes'
+                  )
+                }
+                className="w-full p-3 rounded-2xl bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-900 border border-amber-500/30 hover:border-amber-400/60 flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+                    <Crown className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      Minty Arcade Pass
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      Ad-Free • Unlimited Infinite • Archives • All 7 Themes
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono font-black text-amber-400 shrink-0">
+                  $9.99/yr
+                </span>
+              </button>
+            )}
+
+            {/* Ad-Safe Game Over Banner */}
+            <div className="pt-0.5">
               <AdBanner game="orbitdrop" onSelectGame={onSelectGame} />
             </div>
+
+            {/* Cross-Game Portfolio Retention */}
+            {!isStandalone && !isItchHost && (
+              <NextGameDrawer currentGameSlug="orbitdrop" onSelectGame={onSelectGame} />
+            )}
           </div>
         )}
       </div>
 
       {/* --- SKINS & CUSTOMIZATION MODAL --- */}
       {ENABLE_CUSTOM_THEMES && showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-3xl bg-[#0c101a] border border-slate-800 p-5 space-y-4 shadow-2xl relative text-left">
+        <div
+          onClick={() => setShowSettings(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#0c101a] border border-slate-800 p-5 space-y-4 shadow-2xl relative text-left"
+          >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-sky-400" />
                 <div>
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    Orbital Themes & Skins
+                    Orbital Themes &amp; Skins
                   </h3>
                   <div className="text-[10px] text-slate-400">
-                    Unlock themes through Infinite sectors & daily streak milestones
+                    Unlock via daily streaks, Infinite sectors, or Arcade Pass
                   </div>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShowSettings(false)}
                 className="p-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white"
               >
@@ -1778,17 +2252,31 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
             </div>
 
             {(isDevMode || isDevSite()) && (
-              <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-300 font-mono font-bold flex items-center gap-1.5">
-                <span>⚡ DEV MODE ACTIVE: All skins unlocked for preview and testing!</span>
+              <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-300 font-mono font-bold flex items-center justify-between gap-2">
+                <span>⚡ DEV MODE: All skins unlocked</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sample = ORBIT_THEMES.synthwave;
+                    soundEngine.playBullseye();
+                    triggerUnlockToast(sample);
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/40"
+                >
+                  Preview Toast
+                </button>
               </div>
             )}
 
-            {/* List of Expansive Themes with Unlocks */}
             <div className="space-y-2.5 max-h-[58vh] overflow-y-auto pr-1">
               {Object.values(ORBIT_THEMES).map((t) => {
                 const isEquipped = customization.activeTheme === t.id;
                 const isDev = isDevMode || isDevSite();
-                const isUnlocked = customization.unlockedThemes?.includes(t.id) || t.id === 'default' || isDev;
+                const isUnlocked =
+                  isPassHolder ||
+                  isDev ||
+                  t.id === 'default' ||
+                  customization.unlockedThemes?.includes(t.id);
 
                 return (
                   <div
@@ -1798,12 +2286,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                         ? 'bg-sky-500/15 border-sky-400/60 shadow-md'
                         : isUnlocked
                         ? 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
-                        : 'bg-slate-950/60 border-slate-900/80 opacity-70'
+                        : 'bg-slate-950/60 border-slate-900/80 opacity-75'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        {/* Swatch preview with glowing shadow and lock overlay if locked */}
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
                           className="w-8 h-8 rounded-xl border flex items-center justify-center shadow-inner relative flex-shrink-0"
                           style={{
@@ -1816,16 +2303,16 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                             className="w-3 h-3 rounded-full"
                             style={{ backgroundColor: t.probeColor }}
                           />
-                          {!isUnlocked && !isDev && (
+                          {!isUnlocked && (
                             <div className="absolute inset-0 bg-black/65 rounded-xl flex items-center justify-center">
                               <Lock className="w-3.5 h-3.5 text-slate-400" />
                             </div>
                           )}
                         </div>
 
-                        <div>
-                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                            {t.name}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{t.name}</span>
                             <span
                               className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold"
                               style={{
@@ -1836,17 +2323,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                               {t.badge}
                             </span>
                           </div>
-                          <div className="text-[10px] text-slate-400 leading-tight">
+                          <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
                             {t.description}
                           </div>
-                          {!isUnlocked && !isDev && (
+                          {!isUnlocked && (
                             <div className="text-[10px] text-amber-400 font-semibold flex items-center gap-1 mt-0.5">
                               <Lock className="w-2.5 h-2.5 flex-shrink-0" />
                               <span>
                                 {t.unlockDesc} (
                                 {t.unlockType === 'sector'
-                                  ? `Best Sector: ${customization.maxInfiniteSector || 0}/${t.unlockReq}`
-                                  : `Daily Streak: ${customization.maxStreak || 0}/${t.unlockReq} days`}
+                                  ? `Best: ${customization.maxInfiniteSector || 0}/${t.unlockReq}`
+                                  : `Streak: ${customization.maxStreak || 0}/${t.unlockReq}d`}
                                 )
                               </span>
                             </div>
@@ -1854,7 +2341,6 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                         </div>
                       </div>
 
-                      {/* Equip / Status Button */}
                       <div className="flex-shrink-0 pl-2">
                         {isEquipped ? (
                           <span className="px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 font-bold text-[10px] border border-emerald-500/30">
@@ -1862,16 +2348,24 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
                           </span>
                         ) : isUnlocked ? (
                           <button
+                            type="button"
                             onClick={() => handleEquipTheme(t.id)}
                             className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-white font-bold text-[10px] border border-slate-700 active:scale-95 transition-all"
                           >
                             Equip
                           </button>
                         ) : (
-                          <span className="px-2 py-1 rounded-xl bg-slate-900 text-slate-500 font-bold text-[10px] border border-slate-800 flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSettings(false);
+                              openPassModal('plans', `Unlock ${t.name} & all 7 themes instantly with the Arcade Pass`);
+                            }}
+                            className="px-2 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-[10px] border border-amber-500/30 flex items-center gap-1"
+                          >
                             <Lock className="w-2.5 h-2.5" />
-                            Locked
-                          </span>
+                            <span>Unlock</span>
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1881,6 +2375,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
             </div>
 
             <button
+              type="button"
               onClick={() => setShowSettings(false)}
               className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 transition-all active:scale-95"
             >
@@ -1889,13 +2384,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode }) {
           </div>
         </div>
       )}
+
       {/* Daily Archive Picker Modal */}
       <GameArchivePicker
         gameSlug="orbitdrop"
         isOpen={showArchive}
         onClose={() => setShowArchive(false)}
         onSelectDate={(date) => {
-          setMode('daily');
           initGameSession('daily', date);
         }}
       />

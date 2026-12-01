@@ -8,6 +8,7 @@ export const MAX_DRAG_RADIUS = 110;
 export const LAUNCH_SPEED_FACTOR = 0.082;
 export const CANVAS_WIDTH = 400;
 export const CANVAS_HEIGHT = 480;
+export const OFFSCREEN_INDICATOR_MARGIN = 18; // Shared threshold for off-screen indicator & escape reset glow
 
 /**
  * Calculates acceleration vector acting on a probe from a single celestial body.
@@ -446,29 +447,104 @@ export function calculateTrajectory(
 /**
  * Calculates initial launch velocity from touch/drag pullback vector.
  * Pulling back imparts forward thrust in opposite direction.
+ * Works both when anchorPos is the launcher OR an arbitrary touch-down origin (drag-anywhere).
  */
-export function calculateLaunchVelocity(launcherPos, dragPos, maxRadius = MAX_DRAG_RADIUS, speedFactor = LAUNCH_SPEED_FACTOR) {
-  const pullX = launcherPos.x - dragPos.x;
-  const pullY = launcherPos.y - dragPos.y;
+export function calculateLaunchVelocity(anchorPos, dragPos, maxRadius = MAX_DRAG_RADIUS, speedFactor = LAUNCH_SPEED_FACTOR) {
+  const pullX = anchorPos.x - dragPos.x;
+  const pullY = anchorPos.y - dragPos.y;
   const distance = Math.hypot(pullX, pullY);
 
   if (distance < 4) {
-    return { vx: 0, vy: 0, power: 0, angle: 0, active: false };
+    return { vx: 0, vy: 0, power: 0, powerPct: 0, pullDist: 0, angle: 0, angleDeg: 0, active: false };
   }
 
   const clampedDist = Math.min(distance, maxRadius);
   const ratio = clampedDist / distance;
   const effectivePullX = pullX * ratio;
   const effectivePullY = pullY * ratio;
+  const angle = Math.atan2(effectivePullY, effectivePullX);
+  const power = clampedDist / maxRadius;
+  const angleDeg = Math.round(((Math.atan2(-effectivePullY, effectivePullX) * 180) / Math.PI + 360) % 360);
 
   return {
     vx: effectivePullX * speedFactor,
     vy: effectivePullY * speedFactor,
-    power: clampedDist / maxRadius, // 0.0 to 1.0
+    power, // 0.0 to 1.0
+    powerPct: Math.round(power * 100),
     pullDist: clampedDist,
-    angle: Math.atan2(effectivePullY, effectivePullX),
+    angle,
+    angleDeg,
     active: true,
   };
+}
+
+/**
+ * Computes distance outside the visible canvas [0, width] x [0, height].
+ */
+export function getOffscreenDistance(pos, width = CANVAS_WIDTH, height = CANVAS_HEIGHT) {
+  if (!pos) return 0;
+  let dxOff = 0;
+  if (pos.x < 0) dxOff = -pos.x;
+  else if (pos.x > width) dxOff = pos.x - width;
+
+  let dyOff = 0;
+  if (pos.y < 0) dyOff = -pos.y;
+  else if (pos.y > height) dyOff = pos.y - height;
+
+  return Math.hypot(dxOff, dyOff);
+}
+
+/**
+ * Determines whether an off-screen probe is on a substantial outbound trajectory
+ * (i.e., past the off-screen indicator margin and will NOT dip right back into view).
+ * Used to glow the Reset Probe button promptly without force-killing wide orbits.
+ */
+export function isSubstantiallyEscaping(
+  probe,
+  planets,
+  width = CANVAS_WIDTH,
+  height = CANVAS_HEIGHT,
+  lookaheadTicks = 135
+) {
+  if (!probe || probe.status !== 'in_flight') return false;
+
+  const distOff = getOffscreenDistance(probe.pos, width, height);
+  // Wait until the probe crosses the exact same off-screen margin as the off-screen indicator
+  if (distOff <= OFFSCREEN_INDICATOR_MARGIN) {
+    return false;
+  }
+
+  // Forward-simulate a short horizon to confirm the probe won't quickly dip back inside the viewport
+  let simX = probe.pos.x;
+  let simY = probe.pos.y;
+  let simVx = probe.vel.x;
+  let simVy = probe.vel.y;
+  let maxDistOff = distOff;
+
+  for (let step = 0; step < lookaheadTicks; step++) {
+    const { ax, ay } = calculateTotalAcceleration({ x: simX, y: simY }, planets);
+    simVx += ax;
+    simVy += ay;
+    simX += simVx;
+    simY += simVy;
+
+    // If it re-enters (or nearly re-enters) the visible playfield, it's dipping back in — don't glow reset
+    if (simX >= -4 && simX <= width + 4 && simY >= -4 && simY <= height + 4) {
+      return false;
+    }
+
+    const d = getOffscreenDistance({ x: simX, y: simY }, width, height);
+    if (d > maxDistOff) maxDistOff = d;
+
+    // Early confirm if it's already rocketing far away into deep space
+    if (d > 240) {
+      return true;
+    }
+  }
+
+  // Still off-screen after the full lookahead and moving/staying substantially outside
+  const finalDistOff = getOffscreenDistance({ x: simX, y: simY }, width, height);
+  return finalDistOff > OFFSCREEN_INDICATOR_MARGIN * 1.5 || maxDistOff > 90;
 }
 
 /**
@@ -847,9 +923,85 @@ export function renderProbe(ctx, probe, time = 0, theme = null) {
 }
 
 /**
- * Canvas Renderer: Slingshot Aim Arc, Pull Band, and Trajectory Prediction
+ * Canvas Renderer: Previous Shot Ghost Trail & Aim Reference
+ * Renders a subtle reference of the last attempted shot on the current mission
+ * so players can make precise micro-adjustments instead of guessing from memory.
  */
-export function renderSlingshotAim(ctx, launcherPos, dragPos, trajectory, launchVel, theme = null) {
+export function renderGhostShot(ctx, launcherPos, lastShot, theme = null) {
+  if (!launcherPos || !lastShot) return;
+  const accent = theme?.probeColor || '#38bdf8';
+
+  ctx.save();
+
+  // 1. Faint dashed ghost trail from previous probe flight
+  if (lastShot.trail && lastShot.trail.length > 2) {
+    ctx.beginPath();
+    ctx.moveTo(lastShot.trail[0].x, lastShot.trail[0].y);
+    for (let i = 1; i < lastShot.trail.length; i++) {
+      ctx.lineTo(lastShot.trail[i].x, lastShot.trail[i].y);
+    }
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 5]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Small X or fade dot at last crash/end point if inside canvas
+    const endPt = lastShot.trail[lastShot.trail.length - 1];
+    if (
+      endPt &&
+      endPt.x >= 0 &&
+      endPt.x <= CANVAS_WIDTH &&
+      endPt.y >= 0 &&
+      endPt.y <= CANVAS_HEIGHT
+    ) {
+      ctx.beginPath();
+      ctx.arc(endPt.x, endPt.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+      ctx.fill();
+    }
+  }
+
+  // 2. Subtle ghost aim direction needle at the launcher
+  if (typeof lastShot.angle === 'number' && lastShot.pullDist > 4) {
+    const len = Math.min(lastShot.pullDist * 0.45, 34);
+    const gx = launcherPos.x + Math.cos(lastShot.angle) * len;
+    const gy = launcherPos.y + Math.sin(lastShot.angle) * len;
+
+    ctx.beginPath();
+    ctx.moveTo(launcherPos.x, launcherPos.y);
+    ctx.lineTo(gx, gy);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([2, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(gx, gy, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Canvas Renderer: Slingshot Aim Arc, Pull Band, Telemetry Readout, and Trajectory Prediction
+ * Supports both direct-on-pad drag and relative drag-anywhere ergonomics.
+ */
+export function renderSlingshotAim(
+  ctx,
+  launcherPos,
+  dragPos,
+  trajectory,
+  launchVel,
+  theme = null,
+  dragOrigin = null
+) {
   if (!launcherPos || !dragPos) return;
   ctx.save();
 
@@ -859,10 +1011,50 @@ export function renderSlingshotAim(ctx, launcherPos, dragPos, trajectory, launch
 
   const lx = launcherPos.x;
   const ly = launcherPos.y;
-  const px = dragPos.x;
-  const py = dragPos.y;
 
-  // 1. Elastic Slingshot Pull Band
+  // Compute virtual slingshot pocket anchored cleanly around the launch pad
+  let px = dragPos.x;
+  let py = dragPos.y;
+  if (launchVel && launchVel.active) {
+    px = lx - Math.cos(launchVel.angle) * launchVel.pullDist;
+    py = ly - Math.sin(launchVel.angle) * launchVel.pullDist;
+  } else {
+    px = lx;
+    py = ly;
+  }
+
+  // Optional subtle touch-origin tether when dragging away from the launch pad
+  if (dragOrigin) {
+    const originDistFromLauncher = Math.hypot(dragOrigin.x - lx, dragOrigin.y - ly);
+    if (originDistFromLauncher > 36) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(dragOrigin.x, dragOrigin.y, 12, 0, Math.PI * 2);
+      ctx.strokeStyle = probeColor;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(dragOrigin.x, dragOrigin.y);
+      ctx.lineTo(dragPos.x, dragPos.y);
+      ctx.strokeStyle = probeColor;
+      ctx.globalAlpha = 0.2;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(dragPos.x, dragPos.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = probeColor;
+      ctx.globalAlpha = 0.35;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 1. Elastic Slingshot Pull Band (anchored on launcher)
   ctx.beginPath();
   ctx.moveTo(lx - 10, ly);
   ctx.lineTo(px, py);
@@ -881,7 +1073,7 @@ export function renderSlingshotAim(ctx, launcherPos, dragPos, trajectory, launch
   ctx.shadowBlur = 10;
   ctx.fill();
 
-  // 2. Thrust Direction Arrow
+  // 2. Thrust Direction Arrow & Aim Telemetry Pill
   if (launchVel && launchVel.active) {
     const arrowLen = Math.min(launchVel.pullDist * 0.45, 28);
     const arrowX = lx + Math.cos(launchVel.angle) * arrowLen;
@@ -910,6 +1102,37 @@ export function renderSlingshotAim(ctx, launcherPos, dragPos, trajectory, launch
     ctx.closePath();
     ctx.fillStyle = '#34d399';
     ctx.fill();
+
+    // Crisp Angle & Power Telemetry Pill (flips opposite the pull band so it never overlaps the elastic tether)
+    const labelText = `${launchVel.powerPct ?? Math.round(launchVel.power * 100)}% • ${launchVel.angleDeg ?? 0}°`;
+    const badgeW = 76;
+    const badgeH = 18;
+    const badgeX = Math.max(badgeW / 2 + 8, Math.min(CANVAS_WIDTH - badgeW / 2 - 8, lx));
+    const pullingDown = py >= ly;
+    const rawBadgeY = pullingDown ? ly - 32 : ly + 38;
+    const badgeY = Math.max(46, Math.min(CANVAS_HEIGHT - 16, rawBadgeY));
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(7, 9, 14, 0.85)';
+    ctx.strokeStyle = probeColor;
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(badgeX - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 6);
+    } else {
+      ctx.rect(badgeX - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 9.5px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelText, badgeX, badgeY + 0.5);
+    ctx.restore();
   }
 
   // 3. Shortened Predictive Orbital Trajectory Arc
@@ -964,18 +1187,10 @@ export function renderOffscreenIndicator(ctx, probePos, width = 400, height = 48
   if (!probePos) return;
 
   // Calculate distance outside canvas viewport boundaries [0, width] x [0, height]
-  let dxOff = 0;
-  if (probePos.x < 0) dxOff = -probePos.x;
-  else if (probePos.x > width) dxOff = probePos.x - width;
-
-  let dyOff = 0;
-  if (probePos.y < 0) dyOff = -probePos.y;
-  else if (probePos.y > height) dyOff = probePos.y - height;
-
-  const distOffscreen = Math.hypot(dxOff, dyOff);
+  const distOffscreen = getOffscreenDistance(probePos, width, height);
 
   // Margin before indicator begins appearing: let the probe go a bit offscreen first
-  const MARGIN_BEFORE_SHOW = 18;
+  const MARGIN_BEFORE_SHOW = OFFSCREEN_INDICATOR_MARGIN;
   const FADE_DISTANCE = 42; // Fully opaque by 18 + 42 = 60px offscreen
 
   if (distOffscreen <= MARGIN_BEFORE_SHOW) {
@@ -1090,7 +1305,7 @@ export function renderOffscreenIndicator(ctx, probePos, width = 400, height = 48
 }
 
 /**
- * Level 1 Tutorial Guide: animated pull-down prompt showing how to launch
+ * Level 1 Tutorial Guide: animated pull-down prompt showing drag-anywhere launch
  */
 export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   if (!launcherPos) return;
@@ -1098,13 +1313,18 @@ export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   ctx.save();
 
   const pulse = Math.sin(time * 0.08) * 0.5 + 0.5;
-  const pullDist = 28 + pulse * 28;
+  // Keep pull arrow aligned with the launch pad; pull gently upward if launcher sits near the bottom edge
+  const nearBottom = launcherPos.y > CANVAS_HEIGHT - 95;
+  const dir = nearBottom ? -1 : 1;
+  const pullDist = (20 + pulse * 20) * dir;
+  const startY = launcherPos.y + (nearBottom ? -18 : 18);
+  const endY = startY + pullDist;
 
   // Dashed pullback line
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
-  ctx.moveTo(launcherPos.x, launcherPos.y);
-  ctx.lineTo(launcherPos.x, launcherPos.y + pullDist);
+  ctx.moveTo(launcherPos.x, startY);
+  ctx.lineTo(launcherPos.x, endY);
   ctx.strokeStyle = accentColor;
   ctx.globalAlpha = 0.4 + pulse * 0.4;
   ctx.lineWidth = 2;
@@ -1113,7 +1333,7 @@ export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
 
   // Animated reticle
   ctx.beginPath();
-  ctx.arc(launcherPos.x, launcherPos.y + pullDist, 10, 0, Math.PI * 2);
+  ctx.arc(launcherPos.x, endY, 9, 0, Math.PI * 2);
   ctx.fillStyle = accentColor;
   ctx.globalAlpha = 0.15 + pulse * 0.25;
   ctx.fill();
@@ -1123,22 +1343,24 @@ export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   ctx.stroke();
   ctx.globalAlpha = 1.0;
 
-  // Directional chevron arrow pointing DOWN
+  // Directional chevron arrow
   ctx.beginPath();
-  ctx.moveTo(launcherPos.x - 4, launcherPos.y + pullDist - 2);
-  ctx.lineTo(launcherPos.x, launcherPos.y + pullDist + 3);
-  ctx.lineTo(launcherPos.x + 4, launcherPos.y + pullDist - 2);
+  ctx.moveTo(launcherPos.x - 4, endY - 2 * dir);
+  ctx.lineTo(launcherPos.x, endY + 3 * dir);
+  ctx.lineTo(launcherPos.x + 4, endY - 2 * dir);
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Floating text prompt
+  // Floating text prompt (clamped cleanly inside canvas horizontally)
+  const textX = Math.max(92, Math.min(CANVAS_WIDTH - 92, launcherPos.x));
+  const textY = nearBottom ? Math.max(54, endY - 18) : Math.min(CANVAS_HEIGHT - 16, endY + 20);
   ctx.font = 'bold 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
   ctx.shadowBlur = 5;
-  ctx.fillText('PULL BACK TO LAUNCH', launcherPos.x, launcherPos.y + pullDist + 22);
+  ctx.fillText('DRAG ANYWHERE TO LAUNCH', textX, textY);
 
   ctx.restore();
 }
