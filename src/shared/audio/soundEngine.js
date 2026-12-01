@@ -500,6 +500,62 @@ class SoundEngine {
     });
   }
 
+  playStarCollect() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const notes = [880, 1174.66, 1567.98]; // A5 -> D6 -> G6 sparkle
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + idx * 0.04;
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  playWormholeWarp() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(520, now);
+    osc1.frequency.exponentialRampToValueAtTime(160, now + 0.12);
+    osc1.frequency.exponentialRampToValueAtTime(760, now + 0.24);
+
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(260, now);
+    osc2.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+
+    gain.gain.setValueAtTime(0.13, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.27);
+    osc2.stop(now + 0.27);
+  }
+
   // RELIC: Temporal Restitution Audio Effects
   playQuantumDecayTick(urgency = 1) {
     if (this.muted) return;

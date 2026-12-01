@@ -12,14 +12,16 @@ export const OFFSCREEN_INDICATOR_MARGIN = 18; // Shared threshold for off-screen
 
 /**
  * Calculates acceleration vector acting on a probe from a single celestial body.
- * a = -G * M * (r / |r|^3), pointing toward planet center.
+ * Attractive: a = +G * M * (r / |r|^3) toward planet center.
+ * Repulsive (anti-gravity core): pushes probe radially outward.
  */
 export function calculatePlanetAcceleration(probePos, planet, G = DEFAULT_G) {
   const dx = planet.x - probePos.x;
   const dy = planet.y - probePos.y;
   const distSq = dx * dx + dy * dy + SOFTENING_SQ;
   const dist = Math.sqrt(distSq);
-  const force = (G * planet.mass) / (distSq * dist);
+  const sign = planet.repulsive ? -1 : 1;
+  const force = (sign * G * Math.abs(planet.mass)) / (distSq * dist);
   return {
     ax: dx * force,
     ay: dy * force,
@@ -278,18 +280,73 @@ export function checkCollisions(
 
 /**
  * Advances the probe's state by one physics tick (Euler-Cromer integration).
+ * Supports optional celestial mechanics: bonusStars and bidirectional wormholes.
  */
-export function stepPhysics(probe, planets, target, dt = 1.0, bounds = DEFAULT_PHYSICS_BOUNDS) {
+export function stepPhysics(
+  probe,
+  planets,
+  target,
+  dt = 1.0,
+  bounds = DEFAULT_PHYSICS_BOUNDS,
+  mechanics = null
+) {
   if (probe.status !== 'in_flight') return probe;
 
   const { ax, ay } = calculateTotalAcceleration(probe.pos, planets);
   const nextVx = probe.vel.x + ax * dt;
   const nextVy = probe.vel.y + ay * dt;
-  const nextX = probe.pos.x + nextVx * dt;
-  const nextY = probe.pos.y + nextVy * dt;
+  let nextX = probe.pos.x + nextVx * dt;
+  let nextY = probe.pos.y + nextVy * dt;
+
+  // Wormhole traversal (bidirectional, preserves velocity vector with brief cooldown)
+  let wormholeCooldown = Math.max(0, (probe.wormholeCooldown || 0) - 1);
+  let newWarp = null;
+  const wormholes = mechanics?.wormholes || [];
+  if (wormholeCooldown === 0 && wormholes.length > 0) {
+    for (let i = 0; i < wormholes.length; i++) {
+      const wh = wormholes[i];
+      if (!wh?.entry || !wh?.exit) continue;
+      const dEntry = Math.hypot(nextX - wh.entry.x, nextY - wh.entry.y);
+      const dExit = Math.hypot(nextX - wh.exit.x, nextY - wh.exit.y);
+      const entryR = (wh.entry.radius || 16) + (probe.radius || 5) * 0.6;
+      const exitR = (wh.exit.radius || 16) + (probe.radius || 5) * 0.6;
+
+      if (dEntry <= entryR || dExit <= exitR) {
+        const from = dEntry <= entryR ? wh.entry : wh.exit;
+        const to = dEntry <= entryR ? wh.exit : wh.entry;
+        const speed = Math.hypot(nextVx, nextVy) || 1;
+        const offset = (to.radius || 16) + 4;
+        nextX = to.x + (nextVx / speed) * offset;
+        nextY = to.y + (nextVy / speed) * offset;
+        wormholeCooldown = 20;
+        newWarp = {
+          wormholeId: wh.id || `wh-${i}`,
+          from: { x: from.x, y: from.y },
+          to: { x: to.x, y: to.y },
+          color: wh.color || '#c084fc',
+        };
+        break;
+      }
+    }
+  }
 
   const nextPos = { x: nextX, y: nextY };
   const collision = checkCollisions(nextPos, probe.radius || 4, planets, target, bounds, { x: nextVx, y: nextVy });
+
+  // Bonus Data Star collection
+  const collectedStars = new Set(probe.collectedStars || []);
+  const newStars = [];
+  const bonusStars = mechanics?.bonusStars || [];
+  for (let i = 0; i < bonusStars.length; i++) {
+    const star = bonusStars[i];
+    const starId = star.id || `star-${i}`;
+    if (collectedStars.has(starId)) continue;
+    const dist = Math.hypot(nextPos.x - star.x, nextPos.y - star.y);
+    if (dist <= (star.radius || 11) + (probe.radius || 5) + 4) {
+      collectedStars.add(starId);
+      newStars.push({ id: starId, x: star.x, y: star.y, bonus: star.bonus || 500 });
+    }
+  }
 
   // Track full orbits completed around celestial bodies during this flight
   const slingshotPlanets = new Set(probe.slingshotPlanets || []);
@@ -298,6 +355,7 @@ export function stepPhysics(probe, planets, target, dt = 1.0, bounds = DEFAULT_P
 
   for (let i = 0; i < planets.length; i++) {
     const p = planets[i];
+    if (p.repulsive) continue; // Cannot orbit a repulsor
     const pKey = p.name || `planet-${i}`;
     const dx = nextPos.x - p.x;
     const dy = nextPos.y - p.y;
@@ -305,12 +363,12 @@ export function stepPhysics(probe, planets, target, dt = 1.0, bounds = DEFAULT_P
     const currentAngle = Math.atan2(dy, dx);
 
     const prevTrack = orbitTracking[pKey];
-    if (!prevTrack) {
+    if (!prevTrack || newWarp) {
       orbitTracking[pKey] = {
         lastAngle: currentAngle,
-        accumulatedAngle: 0,
-        completed: false,
-        minDist: dist,
+        accumulatedAngle: prevTrack?.accumulatedAngle || 0,
+        completed: Boolean(prevTrack?.completed),
+        minDist: prevTrack ? Math.min(prevTrack.minDist, dist) : dist,
       };
     } else if (!prevTrack.completed) {
       let dAngle = currentAngle - prevTrack.lastAngle;
@@ -356,9 +414,11 @@ export function stepPhysics(probe, planets, target, dt = 1.0, bounds = DEFAULT_P
     }
   }
 
-  // Maintain recent trail history (max 80 points)
-  const newTrail = [...probe.trail, { ...nextPos }];
-  if (newTrail.length > 80) {
+  // Maintain recent trail history (max 110 points; insert gap marker on wormhole jump)
+  const newTrail = newWarp
+    ? [...probe.trail, { ...newWarp.from }, { gap: true }, { ...nextPos }]
+    : [...probe.trail, { ...nextPos }];
+  while (newTrail.length > 110) {
     newTrail.shift();
   }
 
@@ -379,8 +439,12 @@ export function stepPhysics(probe, planets, target, dt = 1.0, bounds = DEFAULT_P
     vel: { x: nextVx, y: nextVy },
     trail: newTrail,
     slingshotPlanets: Array.from(slingshotPlanets),
+    collectedStars: Array.from(collectedStars),
     orbitTracking,
     newAssists,
+    newStars,
+    newWarp,
+    wormholeCooldown,
     status,
     collision,
   };
@@ -397,13 +461,16 @@ export function calculateTrajectory(
   target,
   maxSteps = 30,
   dt = 1.0,
-  maxArcDistance = 75
+  maxArcDistance = 75,
+  mechanics = null
 ) {
   const points = [{ x: launcherPos.x, y: launcherPos.y }];
   let simPos = { x: launcherPos.x, y: launcherPos.y };
   let simVel = { x: initialVel.x, y: initialVel.y };
   let collisionResult = null;
   let totalDistance = 0;
+  let whCooldown = 0;
+  const wormholes = mechanics?.wormholes || [];
 
   for (let step = 0; step < maxSteps; step++) {
     const prevX = simPos.x;
@@ -415,16 +482,39 @@ export function calculateTrajectory(
     simPos.x += simVel.x * dt;
     simPos.y += simVel.y * dt;
 
-    const stepDist = Math.hypot(simPos.x - prevX, simPos.y - prevY);
+    whCooldown = Math.max(0, whCooldown - 1);
+    let jumped = false;
+    if (whCooldown === 0 && wormholes.length > 0) {
+      for (let i = 0; i < wormholes.length; i++) {
+        const wh = wormholes[i];
+        if (!wh?.entry || !wh?.exit) continue;
+        const dEntry = Math.hypot(simPos.x - wh.entry.x, simPos.y - wh.entry.y);
+        const dExit = Math.hypot(simPos.x - wh.exit.x, simPos.y - wh.exit.y);
+        const r = (wh.entry.radius || 16) + 3;
+        if (dEntry <= r || dExit <= r) {
+          const to = dEntry <= r ? wh.exit : wh.entry;
+          const speed = Math.hypot(simVel.x, simVel.y) || 1;
+          simPos.x = to.x + (simVel.x / speed) * ((to.radius || 16) + 4);
+          simPos.y = to.y + (simVel.y / speed) * ((to.radius || 16) + 4);
+          whCooldown = 20;
+          jumped = true;
+          break;
+        }
+      }
+    }
+
+    const stepDist = jumped ? 12 : Math.hypot(simPos.x - prevX, simPos.y - prevY);
     totalDistance += stepDist;
 
     if (totalDistance > maxArcDistance) {
-      const excess = totalDistance - maxArcDistance;
-      const ratio = Math.max(0, (stepDist - excess) / (stepDist || 1));
-      points.push({
-        x: prevX + (simPos.x - prevX) * ratio,
-        y: prevY + (simPos.y - prevY) * ratio,
-      });
+      if (!jumped) {
+        const excess = totalDistance - maxArcDistance;
+        const ratio = Math.max(0, (stepDist - excess) / (stepDist || 1));
+        points.push({
+          x: prevX + (simPos.x - prevX) * ratio,
+          y: prevY + (simPos.y - prevY) * ratio,
+        });
+      }
       break;
     }
 
@@ -567,7 +657,7 @@ export function renderGravitationalGrid(ctx, width, height, planets, time = 0, t
       let gx = c * spacing;
       let gy = r * spacing;
 
-      // Warp point toward planet masses
+      // Warp point toward attractive masses, or push outward from repulsive cores
       let dxTot = 0;
       let dyTot = 0;
       for (let i = 0; i < planets.length; i++) {
@@ -575,7 +665,8 @@ export function renderGravitationalGrid(ctx, width, height, planets, time = 0, t
         const dx = p.x - gx;
         const dy = p.y - gy;
         const distSq = dx * dx + dy * dy + 400;
-        const pull = (p.mass * 0.007) / (distSq * 0.08 + 100);
+        const sign = p.repulsive ? -1 : 1;
+        const pull = (sign * Math.abs(p.mass) * 0.007) / (distSq * 0.08 + 100);
         dxTot += dx * pull;
         dyTot += dy * pull;
       }
@@ -606,7 +697,8 @@ export function renderGravitationalGrid(ctx, width, height, planets, time = 0, t
         const dx = p.x - gx;
         const dy = p.y - gy;
         const distSq = dx * dx + dy * dy + 400;
-        const pull = (p.mass * 0.007) / (distSq * 0.08 + 100);
+        const sign = p.repulsive ? -1 : 1;
+        const pull = (sign * Math.abs(p.mass) * 0.007) / (distSq * 0.08 + 100);
         dxTot += dx * pull;
         dyTot += dy * pull;
       }
@@ -699,13 +791,173 @@ export function renderPlanets(ctx, planets, time = 0) {
     ctx.strokeStyle = p.rimColor || 'rgba(255, 255, 255, 0.35)';
     ctx.stroke();
 
+    // Distinct outward repulsion pulse ring ONLY for anti-gravity Repulsor cores
+    if (p.repulsive) {
+      const repPulse = ((time * 0.6) % 24) / 24;
+      const repR = p.radius + 4 + repPulse * 24;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, repR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(251, 146, 60, ${Math.max(0, 0.7 - repPulse * 0.7)})`;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Clean minus/repel glyph inside core
+      ctx.strokeStyle = '#fff7ed';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 5, p.y);
+      ctx.lineTo(p.x + 5, p.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Celestial Body Name Label
     if (p.name) {
       ctx.font = '600 9px monospace';
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.fillStyle = p.repulsive ? 'rgba(253, 186, 116, 0.9)' : 'rgba(226, 232, 240, 0.75)';
       ctx.textAlign = 'center';
-      ctx.fillText(p.name.toUpperCase(), p.x, p.y + p.radius + 12);
+      ctx.fillText(
+        p.repulsive ? `${p.name.toUpperCase()} [REPEL]` : p.name.toUpperCase(),
+        p.x,
+        p.y + p.radius + 12
+      );
     }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Canvas Renderer: Optional Bonus Data Stars (+500 pts risk-reward)
+ */
+export function renderBonusStars(ctx, bonusStars, collectedStarIds = [], time = 0) {
+  if (!bonusStars || bonusStars.length === 0) return;
+  const collectedSet = new Set(collectedStarIds || []);
+
+  ctx.save();
+  for (let i = 0; i < bonusStars.length; i++) {
+    const star = bonusStars[i];
+    const starId = star.id || `star-${i}`;
+    if (collectedSet.has(starId)) continue;
+
+    const r = star.radius || 11;
+    const pulse = 1 + Math.sin(time * 0.1 + i) * 0.14;
+    const rot = time * 0.035;
+
+    // Soft golden aura
+    const glow = ctx.createRadialGradient(star.x, star.y, 1, star.x, star.y, r * 2.1);
+    glow.addColorStop(0, 'rgba(251, 191, 36, 0.55)');
+    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(star.x, star.y, r * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating 4-point star diamond
+    ctx.save();
+    ctx.translate(star.x, star.y);
+    ctx.rotate(rot);
+    ctx.scale(pulse, pulse);
+    ctx.beginPath();
+    const outer = r * 0.85;
+    const inner = r * 0.32;
+    for (let k = 0; k < 8; k++) {
+      const rad = k % 2 === 0 ? outer : inner;
+      const a = (k * Math.PI) / 4;
+      const sx = Math.cos(a) * rad;
+      const sy = Math.sin(a) * rad;
+      if (k === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#fde047';
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 10;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/**
+ * Canvas Renderer: Paired Bidirectional Wormholes
+ */
+export function renderWormholes(ctx, wormholes, time = 0) {
+  if (!wormholes || wormholes.length === 0) return;
+  ctx.save();
+
+  for (let i = 0; i < wormholes.length; i++) {
+    const wh = wormholes[i];
+    if (!wh?.entry || !wh?.exit) continue;
+    const color = wh.color || '#c084fc';
+    const coreColor = '#f5d0fe';
+
+    // Subtle dashed quantum tether connecting the pair
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(wh.entry.x, wh.entry.y);
+    ctx.lineTo(wh.exit.x, wh.exit.y);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.16;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 6]);
+    ctx.stroke();
+    ctx.restore();
+
+    const drawNode = (node, spinDir, label) => {
+      const r = node.radius || 16;
+      const glow = ctx.createRadialGradient(node.x, node.y, r * 0.2, node.x, node.y, r * 2.1);
+      glow.addColorStop(0, 'rgba(192, 132, 252, 0.45)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark event core
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 0.65, 0, Math.PI * 2);
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fill();
+
+      // Swirling outer ring
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.rotate(time * 0.06 * spinDir);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 4]);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.restore();
+
+      // Inner counter-spinning ring
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.rotate(-time * 0.08 * spinDir);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '700 7.5px monospace';
+      ctx.fillStyle = coreColor;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, node.x, node.y + r + 11);
+    };
+
+    drawNode(wh.entry, 1, 'WARP A');
+    drawNode(wh.exit, -1, 'WARP B');
   }
 
   ctx.restore();
@@ -838,31 +1090,35 @@ export function renderProbe(ctx, probe, time = 0, theme = null) {
 
   ctx.save();
 
-  // 1. Neon Orbit Trail
+  // 1. Neon Orbit Trail (respects { gap: true } markers across wormhole jumps)
   if (probe.trail && probe.trail.length > 1) {
-    ctx.beginPath();
-    ctx.moveTo(probe.trail[0].x, probe.trail[0].y);
-    for (let i = 1; i < probe.trail.length; i++) {
-      ctx.lineTo(probe.trail[i].x, probe.trail[i].y);
-    }
-    ctx.strokeStyle = probeColor;
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.shadowColor = shadowColor;
-    ctx.shadowBlur = 10;
-    ctx.stroke();
+    const strokeTrail = (strokeStyle, lineWidth, blur) => {
+      ctx.beginPath();
+      let drawing = false;
+      for (let i = 0; i < probe.trail.length; i++) {
+        const pt = probe.trail[i];
+        if (!pt || pt.gap) {
+          drawing = false;
+          continue;
+        }
+        if (!drawing) {
+          ctx.moveTo(pt.x, pt.y);
+          drawing = true;
+        } else {
+          ctx.lineTo(pt.x, pt.y);
+        }
+      }
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = shadowColor;
+      ctx.shadowBlur = blur;
+      ctx.stroke();
+    };
 
-    // Hot center core of the trail
-    ctx.beginPath();
-    ctx.moveTo(probe.trail[0].x, probe.trail[0].y);
-    for (let i = 1; i < probe.trail.length; i++) {
-      ctx.lineTo(probe.trail[i].x, probe.trail[i].y);
-    }
-    ctx.strokeStyle = probeCore;
-    ctx.lineWidth = 1;
-    ctx.shadowBlur = 0;
-    ctx.stroke();
+    strokeTrail(probeColor, 2.5, 10);
+    strokeTrail(probeCore, 1, 0);
   }
 
   // 2. Probe Body & Thruster Flame
@@ -933,12 +1189,24 @@ export function renderGhostShot(ctx, launcherPos, lastShot, theme = null) {
 
   ctx.save();
 
-  // 1. Faint dashed ghost trail from previous probe flight
+  // 1. Faint dashed ghost trail from previous probe flight (supports wormhole gaps)
   if (lastShot.trail && lastShot.trail.length > 2) {
     ctx.beginPath();
-    ctx.moveTo(lastShot.trail[0].x, lastShot.trail[0].y);
-    for (let i = 1; i < lastShot.trail.length; i++) {
-      ctx.lineTo(lastShot.trail[i].x, lastShot.trail[i].y);
+    let drawing = false;
+    let endPt = null;
+    for (let i = 0; i < lastShot.trail.length; i++) {
+      const pt = lastShot.trail[i];
+      if (!pt || pt.gap) {
+        drawing = false;
+        continue;
+      }
+      endPt = pt;
+      if (!drawing) {
+        ctx.moveTo(pt.x, pt.y);
+        drawing = true;
+      } else {
+        ctx.lineTo(pt.x, pt.y);
+      }
     }
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
     ctx.lineWidth = 1.5;
@@ -948,8 +1216,7 @@ export function renderGhostShot(ctx, launcherPos, lastShot, theme = null) {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Small X or fade dot at last crash/end point if inside canvas
-    const endPt = lastShot.trail[lastShot.trail.length - 1];
+    // Small fade dot at last crash/end point if inside canvas
     if (
       endPt &&
       endPt.x >= 0 &&
@@ -1305,7 +1572,7 @@ export function renderOffscreenIndicator(ctx, probePos, width = 400, height = 48
 }
 
 /**
- * Level 1 Tutorial Guide: animated pull-down prompt showing drag-anywhere launch
+ * Level 1 Tutorial Guide: animated pull-down prompt showing slingshot drag-anywhere launch
  */
 export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   if (!launcherPos) return;
@@ -1313,11 +1580,17 @@ export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   ctx.save();
 
   const pulse = Math.sin(time * 0.08) * 0.5 + 0.5;
-  // Keep pull arrow aligned with the launch pad; pull gently upward if launcher sits near the bottom edge
-  const nearBottom = launcherPos.y > CANVAS_HEIGHT - 95;
-  const dir = nearBottom ? -1 : 1;
-  const pullDist = (20 + pulse * 20) * dir;
-  const startY = launcherPos.y + (nearBottom ? -18 : 18);
+  // Always pull downward to match slingshot pullback mechanics, clamping neatly inside canvas bottom
+  const maxBottomY = CANVAS_HEIGHT - 14;
+  const nearBottom = maxBottomY - launcherPos.y < 82;
+  const startY = nearBottom
+    ? Math.min(launcherPos.y + 10, maxBottomY - 22)
+    : launcherPos.y + 18;
+  const maxPull = nearBottom
+    ? Math.min(40, Math.max(18, maxBottomY - startY))
+    : 40;
+  const minPull = nearBottom ? Math.min(18, maxPull * 0.45) : 20;
+  const pullDist = minPull + pulse * (maxPull - minPull);
   const endY = startY + pullDist;
 
   // Dashed pullback line
@@ -1343,18 +1616,20 @@ export function renderTutorialGuide(ctx, launcherPos, time = 0, theme = null) {
   ctx.stroke();
   ctx.globalAlpha = 1.0;
 
-  // Directional chevron arrow
+  // Downward directional chevron arrow
   ctx.beginPath();
-  ctx.moveTo(launcherPos.x - 4, endY - 2 * dir);
-  ctx.lineTo(launcherPos.x, endY + 3 * dir);
-  ctx.lineTo(launcherPos.x + 4, endY - 2 * dir);
+  ctx.moveTo(launcherPos.x - 4, endY - 2);
+  ctx.lineTo(launcherPos.x, endY + 3);
+  ctx.lineTo(launcherPos.x + 4, endY - 2);
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Floating text prompt (clamped cleanly inside canvas horizontally)
+  // Floating text prompt (clamped cleanly inside canvas horizontally; placed above pad when near bottom)
   const textX = Math.max(92, Math.min(CANVAS_WIDTH - 92, launcherPos.x));
-  const textY = nearBottom ? Math.max(54, endY - 18) : Math.min(CANVAS_HEIGHT - 16, endY + 20);
+  const textY = nearBottom
+    ? Math.max(54, launcherPos.y - 26)
+    : Math.min(CANVAS_HEIGHT - 16, endY + 20);
   ctx.font = 'bold 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';

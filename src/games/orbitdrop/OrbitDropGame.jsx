@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  generateDailyMissions,
-  generateInfiniteMission,
-} from './datasets/missions';
+  generateProceduralDailyMissions,
+  generateProceduralInfiniteMission,
+} from './engine/missionGenerator';
 import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
@@ -17,6 +17,8 @@ import {
   isSubstantiallyEscaping,
   renderGravitationalGrid,
   renderPlanets,
+  renderBonusStars,
+  renderWormholes,
   renderTarget,
   renderLauncherBase,
   renderProbe,
@@ -25,6 +27,7 @@ import {
   renderOffscreenIndicator,
   renderTutorialGuide,
 } from './engine/physics';
+import { shareOrDownloadFlightCard } from './utils/flightCardRenderer';
 import { NavBar } from '../../shared/components/NavBar';
 import { ConfettiCanvas } from '../../shared/components/ConfettiCanvas';
 import { AdBanner } from '../../shared/components/AdBanner';
@@ -38,6 +41,7 @@ import {
   canPlayInfiniteMode,
   incrementDailyInfinitePlays,
   saveArchiveScore,
+  getArchiveHistory,
 } from '../../shared/storage/playerStorage';
 import { trackGameStart, trackEvent } from '../../shared/analytics/analyticsService';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
@@ -66,6 +70,8 @@ import {
   Calendar,
   X,
   Crown,
+  Image as ImageIcon,
+  Globe,
 } from 'lucide-react';
 
 const TOTAL_MISSIONS = 5;
@@ -76,6 +82,7 @@ const FLAWLESS_BONUS = 2500;
 const FIXED_STEP_MS = 1000 / 60;
 const ORBITDROP_LAUNCH_DATE_UTC = Date.UTC(2026, 10, 24); // 2026-11-24 = Puzzle #1
 const DAILY_RESULT_STORAGE_KEY = 'minty_orbitdrop_daily_result_v1';
+const TUTORIAL_COMPLETED_STORAGE_KEY = 'minty_orbitdrop_round1_completed_v1';
 
 // Custom Themes Feature Flag
 const ENABLE_CUSTOM_THEMES = true;
@@ -111,6 +118,31 @@ function loadSavedDailyResult(dateKey) {
 function persistDailyResult(payload) {
   try {
     localStorage.setItem(DAILY_RESULT_STORAGE_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function hasCompletedRound1Before() {
+  try {
+    if (localStorage.getItem(TUTORIAL_COMPLETED_STORAGE_KEY) === '1') {
+      return true;
+    }
+    const existingStats = getGameStats('orbitdrop');
+    if ((existingStats.totalCorrect || 0) > 0 || (existingStats.gamesPlayed || 0) > 0) {
+      return true;
+    }
+    if (localStorage.getItem(DAILY_RESULT_STORAGE_KEY)) {
+      return true;
+    }
+    if (Object.keys(getArchiveHistory('orbitdrop')).length > 0) {
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function markRound1Completed() {
+  try {
+    localStorage.setItem(TUTORIAL_COMPLETED_STORAGE_KEY, '1');
   } catch (_) {}
 }
 
@@ -242,11 +274,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const [challengeLinkCopied, setChallengeLinkCopied] = useState(false);
   const [isResetGlowing, setIsResetGlowing] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
+  const [dailyGlobalStats, setDailyGlobalStats] = useState(null);
 
   // Canvas & animation refs
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
   const probeStateRef = useRef(null);
+  const infiniteRunSeedRef = useRef(Math.floor(Date.now() % 1000000000));
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef(null);
   const dragCurrentRef = useRef(null);
@@ -263,6 +297,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const resetTimerRef = useRef(null);
   const currentMissionRef = useRef(null);
   const initializedRef = useRef(false);
+  const hasCompletedRound1Ref = useRef(null);
+  if (hasCompletedRound1Ref.current === null) {
+    hasCompletedRound1Ref.current = hasCompletedRound1Before();
+  }
 
   // State refs for animation loop / timer callbacks
   const modeRef = useRef(mode);
@@ -314,6 +352,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     setShowConfetti(false);
     setShareNotice(null);
     setChallengeLinkCopied(false);
+    setDailyGlobalStats(null);
 
     if (saved) {
       setScore(saved.score || 0);
@@ -321,6 +360,18 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       totalProbesUsedRef.current = saved.totalProbesUsed || TOTAL_MISSIONS;
       setMissionHistory(saved.missionHistory || []);
       missionHistoryRef.current = saved.missionHistory || [];
+
+      // Fetch live global daily percentile silently if available
+      fetch(
+        `/api/orbitdrop/daily-stats?date=${encodeURIComponent(today)}&score=${encodeURIComponent(saved.score || 0)}`
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.live && data.count >= 2) {
+            setDailyGlobalStats(data);
+          }
+        })
+        .catch(() => {});
     } else {
       // Fallback for players who completed today before result persistence shipped
       setScore(stats.highScore || 0);
@@ -342,25 +393,29 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     setGameState('gameover');
   }, [stats.highScore]);
 
-  // Initialize mission set based on mode
+  // Initialize mission set based on mode (solvability-verified procedural missions)
   const initGameSession = useCallback(
     (chosenMode = 'daily', customDateKey = null, challengePayload = null, silent = false) => {
       let missions = [];
 
       if (chosenMode === 'challenge' && challengePayload?.seed) {
-        missions = generateDailyMissions(challengePayload.seed);
+        missions = generateProceduralDailyMissions(challengePayload.seed);
         setActiveChallenge(challengePayload);
         setActiveDateKey(null);
       } else if (chosenMode === 'daily') {
         const seed = getDailySeed(customDateKey);
-        missions = generateDailyMissions(seed);
+        missions = generateProceduralDailyMissions(seed);
         setActiveChallenge(null);
         setActiveDateKey(customDateKey);
       } else {
-        missions = [generateInfiniteMission(0)];
+        const freshRunSeed = Math.floor((Date.now() + Math.random() * 100000) % 1000000000);
+        infiniteRunSeedRef.current = freshRunSeed;
+        missions = [generateProceduralInfiniteMission(0, freshRunSeed)];
         setActiveChallenge(null);
         setActiveDateKey(null);
       }
+
+      setDailyGlobalStats(null);
 
       setMode(chosenMode);
       modeRef.current = chosenMode;
@@ -591,10 +646,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
           setStats(updatedStats);
         }
 
-        // Persist today's completed daily scorecard for returning players
+        // Persist today's completed daily scorecard + trajectory snapshots for returning players
         if (currentMode === 'daily' && !currentArchiveKey && isVictory) {
+          const today = getTodayKey();
+          const isFlawlessRun =
+            history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
           persistDailyResult({
-            dateKey: getTodayKey(),
+            dateKey: today,
             score: finalScore,
             totalProbesUsed: probesUsed,
             missionHistory: history.map((h) => ({
@@ -609,10 +667,32 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               parScore: h.parScore,
               accuracyBonus: h.accuracyBonus,
               slingshotBonus: h.slingshotBonus,
+              starBonus: h.starBonus || 0,
+              starsCollected: h.starsCollected || 0,
               score: h.score,
+              snapshot: h.snapshot || null,
             })),
             completedAt: Date.now(),
           });
+
+          // Submit anonymous completion to Cloudflare Edge daily stats for global percentile
+          fetch('/api/orbitdrop/daily-stats', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              dateKey: today,
+              score: finalScore,
+              probes: probesUsed,
+              flawless: isFlawlessRun,
+            }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+              if (data && data.live && data.count >= 2) {
+                setDailyGlobalStats(data);
+              }
+            })
+            .catch(() => {});
         }
 
         const dayStreak = Math.max(updatedStats.currentStreak || 0, updatedStats.maxStreak || 0);
@@ -704,6 +784,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       const mission = currentMissionRef.current;
       if (!mission) return;
 
+      if (!hasCompletedRound1Ref.current) {
+        hasCompletedRound1Ref.current = true;
+        markRound1Completed();
+      }
+
       const attempts = Math.max(1, missionAttemptsRef.current);
       const isBullseye = attempts === 1;
       soundEngine.playPortalCapture(isBullseye);
@@ -712,7 +797,9 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         isBullseye ? 1000 : attempts === 2 ? 500 : attempts === 3 ? 250 : 100;
       const assists = probe?.slingshotPlanets ? probe.slingshotPlanets.length : 0;
       const slingshotBonus = assists * 250;
-      const missionScore = (mission.parScore || 1000) + accuracyBonus + slingshotBonus;
+      const starsCollected = probe?.collectedStars ? probe.collectedStars.length : 0;
+      const starBonus = starsCollected * 500;
+      const missionScore = (mission.parScore || 1000) + accuracyBonus + slingshotBonus + starBonus;
 
       setScore((s) => s + missionScore);
       const newStreak = streakCountRef.current + 1;
@@ -726,6 +813,12 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       const currentDayStreak = Math.max(stats.currentStreak || 0, stats.maxStreak || 0);
       checkThemeUnlocks(currentDayStreak, modeRef.current === 'infinite' ? currentCompleted : 0);
 
+      // Compact trajectory snapshot for the 1200x630 visual Flight Path Art Card
+      const rawTrail = probe?.trail || [];
+      const compactTrail = rawTrail
+        .filter((_, idx) => idx % 2 === 0 || idx === rawTrail.length - 1)
+        .map((pt) => (pt.gap ? { gap: true } : { x: Math.round(pt.x), y: Math.round(pt.y) }));
+
       const historyItem = {
         mission,
         success: true,
@@ -734,7 +827,26 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         parScore: mission.parScore || 1000,
         accuracyBonus,
         slingshotBonus,
+        starBonus,
+        starsCollected,
         score: missionScore,
+        snapshot: {
+          launcher: mission.launcher,
+          target: mission.target,
+          planets: (mission.planets || []).map((p) => ({
+            x: p.x,
+            y: p.y,
+            radius: p.radius,
+            color: p.color,
+            repulsive: Boolean(p.repulsive),
+          })),
+          bonusStars: (mission.bonusStars || []).map((s) => ({ x: s.x, y: s.y })),
+          wormholes: (mission.wormholes || []).map((w) => ({
+            entry: { x: w.entry.x, y: w.entry.y },
+            exit: { x: w.exit.x, y: w.exit.y },
+          })),
+          trail: compactTrail,
+        },
       };
       setMissionHistory((h) => {
         const next = [...h, historyItem];
@@ -750,13 +862,15 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
           attempts,
           bullseye: isBullseye,
           assists,
+          stars_collected: starsCollected,
         });
       } catch (_) {}
 
+      const bonusSuffix = starBonus > 0 ? ` +★${starBonus}` : '';
       setStatusBanner({
         text: isBullseye
-          ? '🎯 BULLSEYE! (+1,000 pts)'
-          : `PORTAL REACHED! (+${accuracyBonus} pts)`,
+          ? `🎯 BULLSEYE! (+1,000${bonusSuffix})`
+          : `PORTAL REACHED! (+${accuracyBonus}${bonusSuffix})`,
         type: 'success',
       });
 
@@ -773,7 +887,9 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             setMissionsList((prev) => {
               const updated = [...prev];
               if (!updated[nextIdx]) {
-                updated.push(generateInfiniteMission(nextIdx));
+                updated.push(
+                  generateProceduralInfiniteMission(nextIdx, infiniteRunSeedRef.current)
+                );
               }
               missionsListRef.current = updated;
               return updated;
@@ -895,13 +1011,50 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
       // Physics Step for In-Flight Probe
       if (probeStateRef.current && probeStateRef.current.status === 'in_flight') {
+        const missionMechanics = {
+          bonusStars: mission.bonusStars,
+          wormholes: mission.wormholes,
+        };
         const nextProbe = stepPhysics(
           probeStateRef.current,
           mission.planets,
           mission.target,
-          1.0
+          1.0,
+          undefined,
+          missionMechanics
         );
         probeStateRef.current = nextProbe;
+
+        // Bonus Data Star pickups (+500 pts banked on portal entry)
+        if (nextProbe.newStars && nextProbe.newStars.length > 0) {
+          nextProbe.newStars.forEach((star) => {
+            soundEngine.playStarCollect();
+            spawnExplosion(star.x, star.y, '#fde047', 16);
+            floatingAlertsRef.current.push({
+              text: `+${star.bonus || 500} DATA STAR`,
+              x: star.x,
+              y: star.y - 10,
+              life: 85,
+              maxLife: 85,
+              color: '#fde047',
+            });
+          });
+        }
+
+        // Wormhole traversal feedback
+        if (nextProbe.newWarp) {
+          soundEngine.playWormholeWarp();
+          spawnExplosion(nextProbe.newWarp.from.x, nextProbe.newWarp.from.y, '#c084fc', 14);
+          spawnExplosion(nextProbe.newWarp.to.x, nextProbe.newWarp.to.y, '#e879f9', 16);
+          floatingAlertsRef.current.push({
+            text: 'WARP FOLD',
+            x: nextProbe.newWarp.to.x,
+            y: nextProbe.newWarp.to.y - 14,
+            life: 65,
+            maxLife: 65,
+            color: '#e879f9',
+          });
+        }
 
         // Check gravity assists / orbit bonuses earned this tick
         if (nextProbe.newAssists && nextProbe.newAssists.length > 0) {
@@ -1020,8 +1173,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         currentThemeRef.current
       );
 
-      // 2. Planets & Celestial Bodies (kept untouched per review)
+      // 2. Planets & Celestial Bodies (including Repulsor cores)
       renderPlanets(ctx, mission.planets, simTick);
+
+      // 2b. Paired Wormholes & Optional Bonus Data Stars
+      renderWormholes(ctx, mission.wormholes, simTick);
+      renderBonusStars(
+        ctx,
+        mission.bonusStars,
+        probeStateRef.current?.collectedStars,
+        simTick
+      );
 
       // 3. Target Portal Beacon
       renderTarget(ctx, mission.target, simTick, currentThemeRef.current);
@@ -1034,10 +1196,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       // 5. Launch Pad Base
       renderLauncherBase(ctx, mission.launcher, isDraggingRef.current, currentThemeRef.current);
 
-      // 5b. Level 1 Tutorial Guide (before first shot)
+      // 5b. Level 1 Tutorial Guide (shown on every attempt of round 1 until round 1 is completed)
       if (
+        !hasCompletedRound1Ref.current &&
         currentMissionIdxRef.current === 0 &&
-        missionAttemptsRef.current === 0 &&
         probeStateRef.current?.status === 'ready' &&
         !isDraggingRef.current
       ) {
@@ -1067,7 +1229,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             null,
             22,
             1.0,
-            150
+            150,
+            { wormholes: mission.wormholes }
           );
         }
 
@@ -1098,16 +1261,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         );
       }
 
-      // 7c. Floating Orbit Bonus Alerts
+      // 7c. Floating Orbit / Star / Warp Alerts
       if (floatingAlertsRef.current.length > 0) {
         ctx.save();
         floatingAlertsRef.current.forEach((fa) => {
           ctx.font = 'bold 11px monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.shadowColor = currentThemeRef.current?.shadowColor || '#38bdf8';
+          const alertColor = fa.color || currentThemeRef.current?.accentColor || '#38bdf8';
+          ctx.shadowColor = fa.color || currentThemeRef.current?.shadowColor || '#38bdf8';
           ctx.shadowBlur = 8;
-          ctx.fillStyle = currentThemeRef.current?.accentColor || '#38bdf8';
+          ctx.fillStyle = alertColor;
           ctx.globalAlpha = fa.alpha;
           ctx.fillText(fa.text, fa.x, fa.y);
         });
@@ -1412,6 +1576,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       (acc, m) => acc + (m.slingshotBonus > 0 ? Math.round(m.slingshotBonus / 250) : 0),
       0
     );
+    const totalStars = missionHistory.reduce(
+      (acc, m) => acc + (m.starBonus > 0 ? Math.round(m.starBonus / 500) : 0),
+      0
+    );
 
     const emojiGrid = missionHistory
       .map((m) => {
@@ -1423,10 +1591,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       })
       .join(' ');
 
+    const extras = [
+      totalStars > 0 ? `${totalStars}★` : null,
+      totalSlingshots > 0 ? `${totalSlingshots} Orbits` : null,
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
     const missionLine =
       mode === 'infinite'
-        ? `${missionHistory.filter((m) => m.success).length} Sectors • ${totalProbesUsed} Probes${totalSlingshots > 0 ? ` • ${totalSlingshots} Orbits` : ''}`
-        : `${totalProbesUsed} Probes (Par ${PAR_PROBES})${totalSlingshots > 0 ? ` • ${totalSlingshots} Orbits` : ''}`;
+        ? `${missionHistory.filter((m) => m.success).length} Sectors • ${totalProbesUsed} Probes${extras ? ` • ${extras}` : ''}`
+        : `${totalProbesUsed} Probes (Par ${PAR_PROBES})${extras ? ` • ${extras}` : ''}`;
 
     const lines = [
       `🪐 ORBITDROP ${headerTag} ⚡ minty.red`,
@@ -1480,6 +1655,45 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     if (copied) {
       setChallengeLinkCopied(true);
       setTimeout(() => setChallengeLinkCopied(false), 3000);
+    }
+  };
+
+  // Share or download 1200x630 Flight Path Art Card showing actual winning trajectories
+  const handleShareFlightCard = async () => {
+    soundEngine.playTap();
+    const dateStr = activeDateKey || getTodayKey();
+    const puzzleNum = getDailyPuzzleNumber(dateStr);
+    const puzzleLabel =
+      mode === 'infinite'
+        ? 'INFINITE'
+        : puzzleNum
+        ? `#${puzzleNum}`
+        : `#${dateStr}`;
+    const rating = getRating();
+
+    const result = await shareOrDownloadFlightCard(
+      {
+        puzzleLabel,
+        score,
+        totalProbesUsed,
+        parProbes: PAR_PROBES,
+        rankBadge: rating.badge,
+        rankTitle: rating.title,
+        streak: stats.currentStreak,
+        missionHistory,
+        theme: currentTheme,
+        dailyStats: dailyGlobalStats,
+      },
+      `orbitdrop-${dateStr}.png`
+    );
+
+    if (result.success) {
+      setShareNotice(
+        result.method === 'native-image'
+          ? 'Flight Path Card shared!'
+          : 'Flight Path Card saved as PNG!'
+      );
+      setTimeout(() => setShareNotice(null), 3000);
     }
   };
 
@@ -1877,11 +2091,39 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               </button>
             </div>
 
-            {/* Subtle Mission Brief Line (cleanly uses crafted level flavor text, zero ad overlap) */}
-            {activeMission?.brief && (
-              <p className="text-[11px] text-slate-400 text-center px-2 pt-0.5 leading-snug">
-                {activeMission.brief}
-              </p>
+            {/* Active Mechanics Badges & Mission Brief Line */}
+            {(activeMission?.brief ||
+              activeMission?.planets?.some((p) => p.repulsive) ||
+              activeMission?.wormholes?.length > 0 ||
+              activeMission?.bonusStars?.length > 0) && (
+              <div className="flex flex-col items-center gap-1 px-2 pt-0.5">
+                {(activeMission?.planets?.some((p) => p.repulsive) ||
+                  activeMission?.wormholes?.length > 0 ||
+                  activeMission?.bonusStars?.length > 0) && (
+                  <div className="flex items-center justify-center flex-wrap gap-1.5">
+                    {activeMission.planets?.some((p) => p.repulsive) && (
+                      <span className="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/35 text-orange-300 text-[10px] font-mono font-bold">
+                        − Repulsor Core
+                      </span>
+                    )}
+                    {activeMission.wormholes?.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-400/35 text-purple-300 text-[10px] font-mono font-bold">
+                        ◎ Warp Pair
+                      </span>
+                    )}
+                    {activeMission.bonusStars?.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold">
+                        ★ +500 Data Star
+                      </span>
+                    )}
+                  </div>
+                )}
+                {activeMission?.brief && (
+                  <p className="text-[11px] text-slate-400 text-center leading-snug">
+                    {activeMission.brief}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -1945,6 +2187,23 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               </div>
             )}
 
+            {/* Live Global Daily Percentile Pill (when Cloudflare KV stats are live) */}
+            {mode === 'daily' && !activeDateKey && dailyGlobalStats?.live && dailyGlobalStats.count >= 2 && (
+              <div className="px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-[11px] text-emerald-200">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>
+                    {dailyGlobalStats.percentile !== null
+                      ? `Top ${Math.max(1, 100 - dailyGlobalStats.percentile)}% of pilots today`
+                      : `${dailyGlobalStats.count.toLocaleString()} pilots today`}
+                  </span>
+                </div>
+                <span className="font-mono text-emerald-300 font-semibold">
+                  Avg {dailyGlobalStats.avgProbes}p
+                </span>
+              </div>
+            )}
+
             {/* Scorecard Card */}
             <div className="p-4 rounded-3xl bg-slate-900/90 border border-slate-800 space-y-3.5 shadow-xl">
               <div className="grid grid-cols-3 gap-2 divide-x divide-slate-800">
@@ -1995,6 +2254,18 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
                         +
                         {missionHistory
                           .reduce((acc, m) => acc + (m.slingshotBonus || 0), 0)
+                          .toLocaleString()}{' '}
+                        pts
+                      </span>
+                    </div>
+                  )}
+                  {missionHistory.some((m) => m.starBonus > 0) && (
+                    <div className="flex justify-between text-amber-300">
+                      <span>Data Star Bonuses:</span>
+                      <span>
+                        +
+                        {missionHistory
+                          .reduce((acc, m) => acc + (m.starBonus || 0), 0)
                           .toLocaleString()}{' '}
                         pts
                       </span>
@@ -2080,13 +2351,22 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
                 <button
                   type="button"
-                  onClick={handleCreateChallenge}
-                  className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/35 font-bold text-xs tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                  onClick={handleShareFlightCard}
+                  className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/35 font-bold text-xs tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
                 >
-                  <Swords className="w-4 h-4" />
-                  <span>{challengeLinkCopied ? 'Link Copied!' : '1v1 Challenge'}</span>
+                  <ImageIcon className="w-4 h-4" />
+                  <span>Flight Art Card</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handleCreateChallenge}
+                className="w-full py-2.5 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 font-bold text-xs tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+              >
+                <Swords className="w-3.5 h-3.5" />
+                <span>{challengeLinkCopied ? '1v1 Challenge Link Copied!' : 'Challenge a Friend (Exact Same 5 Orbits)'}</span>
+              </button>
 
               <div className="grid grid-cols-2 gap-2">
                 {mode === 'challenge' && activeChallenge ? (
