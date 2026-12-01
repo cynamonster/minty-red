@@ -66,8 +66,17 @@
       })();
     </script>
   </head>
-  <body class="bg-[#07090e] text-slate-100 select-none overflow-x-hidden">
+  <body class="bg-[#07090e] text-slate-100 select-none overflow-x-hidden" style="background-color:#07090e;color:#f1f5f9;">
     <div id="root"></div>
+    <script>
+      // Auto-recover once if a stale cached HTML references an evicted Vite chunk after a fresh deploy
+      window.addEventListener('vite:preloadError', function() {
+        if (!sessionStorage.getItem('minty_chunk_reload')) {
+          sessionStorage.setItem('minty_chunk_reload', '1');
+          window.location.reload();
+        }
+      });
+    </script>
     <script type="module" src="/src/main.jsx"></script>
     <script>
       if ('serviceWorker' in navigator && window.location.protocol === 'https:') {

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { MISSIONS } from './datasets/missions';
 import {
   generateProceduralDailyMissions,
   generateProceduralInfiniteMission,
 } from './engine/missionGenerator';
+import { evaluateInfiniteRating } from './engine/scoring';
 import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
@@ -211,50 +213,59 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   }, []);
 
   // Check and unlock themes based on daily streak (days) & sector milestones
+  const customizationRef = useRef(customization);
+  customizationRef.current = customization;
+
   const checkThemeUnlocks = useCallback(
     (streakDaysVal = 0, sectorVal = 0) => {
-      setCustomization((prev) => {
-        const isDev = isDevMode || isDevSite();
-        const unlocked = new Set(
-          isDev ? Object.keys(ORBIT_THEMES) : prev.unlockedThemes || ['default']
-        );
-        const maxSector = Math.max(prev.maxInfiniteSector || 0, sectorVal || 0);
-        const maxStrk = Math.max(prev.maxStreak || 0, streakDaysVal || 0);
+      const prev = customizationRef.current;
+      const isDev = isDevMode || isDevSite();
+      const prevUnlocked = prev.unlockedThemes || ['default'];
+      const unlocked = new Set(isDev ? Object.keys(ORBIT_THEMES) : prevUnlocked);
+      const maxSector = Math.max(prev.maxInfiniteSector || 0, sectorVal || 0);
+      const maxStrk = Math.max(prev.maxStreak || 0, streakDaysVal || 0);
 
-        let newlyUnlocked = null;
+      let newlyUnlocked = null;
 
-        Object.values(ORBIT_THEMES).forEach((t) => {
-          if (t.unlockType === 'streak' && maxStrk >= t.unlockReq) {
-            if (!unlocked.has(t.id)) {
-              unlocked.add(t.id);
-              newlyUnlocked = t;
-            }
-          } else if (t.unlockType === 'sector' && maxSector >= t.unlockReq) {
-            if (!unlocked.has(t.id)) {
-              unlocked.add(t.id);
-              newlyUnlocked = t;
-            }
+      Object.values(ORBIT_THEMES).forEach((t) => {
+        if (t.unlockType === 'streak' && maxStrk >= t.unlockReq) {
+          if (!unlocked.has(t.id)) {
+            unlocked.add(t.id);
+            newlyUnlocked = t;
           }
-        });
-
-        const updated = {
-          ...prev,
-          unlockedThemes: Array.from(unlocked),
-          maxInfiniteSector: maxSector,
-          maxStreak: maxStrk,
-        };
-
-        try {
-          localStorage.setItem('bobby_orbitdrop_customization', JSON.stringify(updated));
-        } catch (_) {}
-
-        if (ENABLE_CUSTOM_THEMES && newlyUnlocked) {
-          soundEngine.playBullseye();
-          triggerUnlockToast(newlyUnlocked);
+        } else if (t.unlockType === 'sector' && maxSector >= t.unlockReq) {
+          if (!unlocked.has(t.id)) {
+            unlocked.add(t.id);
+            newlyUnlocked = t;
+          }
         }
-
-        return updated;
       });
+
+      const nextUnlockedArr = Array.from(unlocked);
+      const hasChanged =
+        nextUnlockedArr.length !== prevUnlocked.length ||
+        maxSector !== (prev.maxInfiniteSector || 0) ||
+        maxStrk !== (prev.maxStreak || 0);
+
+      if (!hasChanged) return;
+
+      const updated = {
+        ...prev,
+        unlockedThemes: nextUnlockedArr,
+        maxInfiniteSector: maxSector,
+        maxStreak: maxStrk,
+      };
+      customizationRef.current = updated;
+      setCustomization(updated);
+
+      try {
+        localStorage.setItem('bobby_orbitdrop_customization', JSON.stringify(updated));
+      } catch (_) {}
+
+      if (ENABLE_CUSTOM_THEMES && newlyUnlocked) {
+        soundEngine.playBullseye();
+        triggerUnlockToast(newlyUnlocked);
+      }
     },
     [isDevMode, triggerUnlockToast]
   );
@@ -337,6 +348,8 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   currentThemeRef.current = currentTheme;
   const totalProbesUsedRef = useRef(totalProbesUsed);
   totalProbesUsedRef.current = totalProbesUsed;
+  const scoreRef = useRef(score);
+  scoreRef.current = score;
   const missionAttemptsRef = useRef(missionAttempts);
   missionAttemptsRef.current = missionAttempts;
   const streakCountRef = useRef(streakCount);
@@ -378,6 +391,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
     if (saved) {
       setScore(saved.score || 0);
+      scoreRef.current = saved.score || 0;
       setTotalProbesUsed(saved.totalProbesUsed || TOTAL_MISSIONS);
       totalProbesUsedRef.current = saved.totalProbesUsed || TOTAL_MISSIONS;
       setMissionHistory(saved.missionHistory || []);
@@ -397,6 +411,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     } else {
       // Fallback for players who completed today before result persistence shipped
       setScore(stats.highScore || 0);
+      scoreRef.current = stats.highScore || 0;
       setTotalProbesUsed(PAR_PROBES);
       totalProbesUsedRef.current = PAR_PROBES;
       setMissionHistory(
@@ -465,6 +480,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       setTotalProbesUsed(0);
       totalProbesUsedRef.current = 0;
       setScore(0);
+      scoreRef.current = 0;
       setStreakCount(0);
       streakCountRef.current = 0;
       setMissionAttempts(0);
@@ -747,98 +763,97 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
       const currentMode = modeRef.current;
       const currentArchiveKey = activeDateKeyRef.current;
+      const history = missionHistoryRef.current;
+      const correctCount = history.filter((h) => h.success).length;
+      const probesUsed = totalProbesUsedRef.current;
+      const isFiveMissionRun = currentMode === 'daily' || currentMode === 'challenge';
 
-      setScore((currentScore) => {
-        const history = missionHistoryRef.current;
-        const correctCount = history.filter((h) => h.success).length;
-        let finalScore = currentScore;
-        const probesUsed = totalProbesUsedRef.current;
-        const isFiveMissionRun = currentMode === 'daily' || currentMode === 'challenge';
+      let finalScore = scoreRef.current;
+      if (isVictory && isFiveMissionRun && correctCount === TOTAL_MISSIONS) {
+        const efficiencyBonus = calcEfficiencyBonus(probesUsed);
+        finalScore += efficiencyBonus;
 
-        if (isVictory && isFiveMissionRun && correctCount === TOTAL_MISSIONS) {
-          const efficiencyBonus = calcEfficiencyBonus(probesUsed);
-          finalScore += efficiencyBonus;
-
-          const isFlawlessRun =
-            history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
-          if (isFlawlessRun) {
-            finalScore += FLAWLESS_BONUS;
-          }
+        const isFlawlessRun =
+          history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
+        if (isFlawlessRun) {
+          finalScore += FLAWLESS_BONUS;
         }
+      }
 
-        let updatedStats = getGameStats('orbitdrop');
-        if (currentMode === 'daily' && currentArchiveKey) {
-          saveArchiveScore('orbitdrop', currentArchiveKey, finalScore);
-        } else if (currentMode !== 'challenge') {
-          updatedStats = saveGameScore(
-            'orbitdrop',
-            finalScore,
-            currentMode === 'daily',
-            correctCount
-          );
-          setStats(updatedStats);
-        }
+      scoreRef.current = finalScore;
+      setScore(finalScore);
 
-        // Persist today's completed daily scorecard + trajectory snapshots for returning players
-        if (currentMode === 'daily' && !currentArchiveKey && isVictory) {
-          const today = getTodayKey();
-          const isFlawlessRun =
-            history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
-          persistDailyResult({
+      let updatedStats = getGameStats('orbitdrop');
+      if (currentMode === 'daily' && currentArchiveKey) {
+        saveArchiveScore('orbitdrop', currentArchiveKey, finalScore);
+      } else if (currentMode !== 'challenge') {
+        updatedStats = saveGameScore(
+          'orbitdrop',
+          finalScore,
+          currentMode === 'daily',
+          correctCount
+        );
+        setStats(updatedStats);
+      }
+
+      // Persist today's completed daily scorecard + trajectory snapshots for returning players
+      if (currentMode === 'daily' && !currentArchiveKey && isVictory) {
+        const today = getTodayKey();
+        const isFlawlessRun =
+          history.length === TOTAL_MISSIONS && history.every((m) => m.bullseye);
+        persistDailyResult({
+          dateKey: today,
+          score: finalScore,
+          totalProbesUsed: probesUsed,
+          missionHistory: history.map((h) => ({
+            mission: {
+              id: h.mission?.id,
+              name: h.mission?.name,
+              parScore: h.parScore || 1000,
+            },
+            success: h.success,
+            attempts: h.attempts,
+            bullseye: h.bullseye,
+            parScore: h.parScore,
+            accuracyBonus: h.accuracyBonus,
+            slingshotBonus: h.slingshotBonus,
+            starBonus: h.starBonus || 0,
+            starsCollected: h.starsCollected || 0,
+            score: h.score,
+            snapshot: h.snapshot || null,
+          })),
+          completedAt: Date.now(),
+        });
+
+        // Submit anonymous completion to Cloudflare Edge daily stats for global percentile
+        fetch('/api/orbitdrop/daily-stats', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             dateKey: today,
             score: finalScore,
-            totalProbesUsed: probesUsed,
-            missionHistory: history.map((h) => ({
-              mission: {
-                id: h.mission?.id,
-                name: h.mission?.name,
-                parScore: h.parScore || 1000,
-              },
-              success: h.success,
-              attempts: h.attempts,
-              bullseye: h.bullseye,
-              parScore: h.parScore,
-              accuracyBonus: h.accuracyBonus,
-              slingshotBonus: h.slingshotBonus,
-              starBonus: h.starBonus || 0,
-              starsCollected: h.starsCollected || 0,
-              score: h.score,
-              snapshot: h.snapshot || null,
-            })),
-            completedAt: Date.now(),
-          });
-
-          // Submit anonymous completion to Cloudflare Edge daily stats for global percentile
-          fetch('/api/orbitdrop/daily-stats', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              dateKey: today,
-              score: finalScore,
-              probes: probesUsed,
-              flawless: isFlawlessRun,
-            }),
+            probes: probesUsed,
+            flawless: isFlawlessRun,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.live && data.count >= 2) {
+              setDailyGlobalStats(data);
+            }
           })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => {
-              if (data && data.live && data.count >= 2) {
-                setDailyGlobalStats(data);
-              }
-            })
-            .catch(() => {});
-        }
+          .catch(() => {});
+      }
 
-        const dayStreak = Math.max(updatedStats.currentStreak || 0, updatedStats.maxStreak || 0);
-        checkThemeUnlocks(dayStreak, currentMode === 'infinite' ? correctCount : 0);
+      const dayStreak = Math.max(updatedStats.currentStreak || 0, updatedStats.maxStreak || 0);
+      checkThemeUnlocks(dayStreak, currentMode === 'infinite' ? correctCount : 0);
 
-        if (isVictory) {
-          setShowConfetti(true);
-          soundEngine.playPortalCapture(true);
-        } else {
-          soundEngine.playPlanetCrash();
-        }
-        return finalScore;
-      });
+      if (isVictory) {
+        setShowConfetti(true);
+        soundEngine.playPortalCapture(true);
+      } else {
+        soundEngine.playPlanetCrash();
+      }
     },
     [checkThemeUnlocks]
   );
@@ -935,8 +950,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       const starsCollected = probe?.collectedStars ? probe.collectedStars.length : 0;
       const starBonus = starsCollected * 500;
       const missionScore = (mission.parScore || 1000) + accuracyBonus + slingshotBonus + starBonus;
+      const completedMode = modeRef.current;
 
-      setScore((s) => s + missionScore);
+      scoreRef.current += missionScore;
+      setScore(scoreRef.current);
       const newStreak = streakCountRef.current + 1;
       setStreakCount(newStreak);
       streakCountRef.current = newStreak;
@@ -1016,22 +1033,34 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       clearTimeout(resetTimerRef.current);
 
       resetTimerRef.current = setTimeout(() => {
-        if (modeRef.current === 'infinite') {
+        if (completedMode === 'infinite' || modeRef.current === 'infinite') {
           const advanceInfiniteSector = () => {
-            setCurrentMissionIdx((idx) => {
-              const nextIdx = idx + 1;
-              setMissionsList((prev) => {
-                const updated = [...prev];
-                if (!updated[nextIdx]) {
-                  updated.push(
-                    generateProceduralInfiniteMission(nextIdx, infiniteRunSeedRef.current)
-                  );
-                }
-                missionsListRef.current = updated;
-                return updated;
-              });
-              return nextIdx;
-            });
+            const nextIdx = currentMissionIdxRef.current + 1;
+            const prevList = missionsListRef.current || [];
+            const nextList = prevList.slice();
+            if (!nextList[nextIdx]) {
+              let generated = null;
+              try {
+                generated = generateProceduralInfiniteMission(nextIdx, infiniteRunSeedRef.current);
+              } catch (_) {
+                generated = null;
+              }
+              if (!generated || !generated.launcher || !generated.target) {
+                const fallbackBase = MISSIONS[nextIdx % MISSIONS.length];
+                generated = {
+                  ...fallbackBase,
+                  id: `inf-fb-${nextIdx + 1}`,
+                  name: `Sector ${nextIdx + 1}: ${fallbackBase.name}`,
+                  wormholes: [],
+                  bonusStars: [],
+                };
+              }
+              nextList[nextIdx] = generated;
+            }
+            missionsListRef.current = nextList;
+            currentMissionIdxRef.current = nextIdx;
+            setMissionsList(nextList);
+            setCurrentMissionIdx(nextIdx);
           };
 
           // Evaluate Hook-Then-Cadence + Struggle Deferral Warp Checkpoint
@@ -1078,13 +1107,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             advanceInfiniteSector();
           }
         } else {
-          setCurrentMissionIdx((idx) => {
-            if (idx + 1 >= TOTAL_MISSIONS || idx + 1 >= missionsListRef.current.length) {
-              finishGameSession(true);
-              return idx;
-            }
-            return idx + 1;
-          });
+          const nextIdx = currentMissionIdxRef.current + 1;
+          if (nextIdx >= TOTAL_MISSIONS || nextIdx >= missionsListRef.current.length) {
+            finishGameSession(true);
+          } else {
+            currentMissionIdxRef.current = nextIdx;
+            setCurrentMissionIdx(nextIdx);
+          }
         }
       }, 1050);
     },
@@ -1133,8 +1162,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       streakCountRef.current = 0;
 
       clearTimeout(resetTimerRef.current);
+      const isEscapeVelocity = probe?.collision?.reason === 'escape_velocity';
       setStatusBanner({
-        text: `DEEP SPACE DRIFT! Probe #${missionAttemptsRef.current} lost`,
+        text: isEscapeVelocity
+          ? `ESCAPE VELOCITY! Probe #${missionAttemptsRef.current} lost`
+          : `DEEP SPACE DRIFT! Probe #${missionAttemptsRef.current} lost`,
         type: 'crash',
       });
       resetTimerRef.current = setTimeout(() => {
@@ -1712,11 +1744,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const getRating = () => {
     const successCount = missionHistory.filter((h) => h.success).length;
     if (mode === 'infinite') {
-      if (successCount >= 12) return { title: 'Cosmic Commander', color: 'text-amber-400', badge: 'SSS' };
-      if (successCount >= 8) return { title: 'Orbital Officer', color: 'text-sky-400', badge: 'S' };
-      if (successCount >= 5) return { title: 'Space Specialist', color: 'text-emerald-400', badge: 'A' };
-      if (successCount >= 2) return { title: 'Novice Navigator', color: 'text-cyan-400', badge: 'B' };
-      return { title: 'Collision Cadet', color: 'text-slate-400', badge: 'C' };
+      return evaluateInfiniteRating(successCount, totalProbesUsed);
     }
 
     if (successCount === TOTAL_MISSIONS && totalProbesUsed === TOTAL_MISSIONS) {
@@ -1786,9 +1814,12 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       .filter(Boolean)
       .join(' • ');
 
+    const clearedSectors = missionHistory.filter((m) => m.success).length;
+    const avgProbesLabel =
+      clearedSectors > 0 ? `${(totalProbesUsed / clearedSectors).toFixed(1)}p/sector` : '';
     const missionLine =
       mode === 'infinite'
-        ? `${missionHistory.filter((m) => m.success).length} Sectors • ${totalProbesUsed} Probes${extras ? ` • ${extras}` : ''}`
+        ? `${clearedSectors} Sectors • ${totalProbesUsed} Probes${avgProbesLabel ? ` (${avgProbesLabel})` : ''}${extras ? ` • ${extras}` : ''}`
         : `${totalProbesUsed} Probes (Par ${PAR_PROBES})${extras ? ` • ${extras}` : ''}`;
 
     const lines = [
@@ -2374,6 +2405,13 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               <h2 className={`text-3xl font-black uppercase tracking-tight ${getRating().color}`}>
                 {getRating().title}
               </h2>
+              {mode === 'infinite' && (
+                <p className="text-[11px] text-slate-400 font-medium">
+                  {getRating().nextHint
+                    ? `${hitRatePct}% hit rate • ${getRating().nextHint}`
+                    : `Deep Space Mastery • ${hitRatePct}% hit rate`}
+                </p>
+              )}
             </div>
 
             {/* 1v1 Challenge Verdict Card */}
@@ -2429,23 +2467,44 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
                     {score.toLocaleString()}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-semibold">Probes</div>
-                  <div className="text-xl font-black text-sky-400 font-mono">
-                    {totalProbesUsed}
-                    {mode !== 'infinite' && (
-                      <span className="text-xs text-slate-500 font-semibold">/{PAR_PROBES}</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                    Hit Rate
-                  </div>
-                  <div className="text-xl font-black text-emerald-400 font-mono">
-                    {hitRatePct}%
-                  </div>
-                </div>
+                {mode === 'infinite' ? (
+                  <>
+                    <div>
+                      <div className="text-[10px] uppercase text-slate-500 font-semibold">
+                        Sectors
+                      </div>
+                      <div className="text-xl font-black text-sky-400 font-mono">
+                        {clearedCount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-slate-500 font-semibold">
+                        Avg / Sec
+                      </div>
+                      <div className="text-xl font-black text-emerald-400 font-mono">
+                        {clearedCount > 0 ? `${(totalProbesUsed / clearedCount).toFixed(1)}p` : '—'}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <div className="text-[10px] uppercase text-slate-500 font-semibold">Probes</div>
+                      <div className="text-xl font-black text-sky-400 font-mono">
+                        {totalProbesUsed}
+                        <span className="text-xs text-slate-500 font-semibold">/{PAR_PROBES}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-slate-500 font-semibold">
+                        Hit Rate
+                      </div>
+                      <div className="text-xl font-black text-emerald-400 font-mono">
+                        {hitRatePct}%
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Itemized Score Breakdown Receipt */}

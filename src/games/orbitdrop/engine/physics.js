@@ -43,11 +43,13 @@ export function calculateTotalAcceleration(probePos, planets, G = DEFAULT_G) {
 }
 
 export const DEFAULT_PHYSICS_BOUNDS = {
-  minX: -600,
-  maxX: 1000,
-  minY: -600,
-  maxY: 1000,
+  minX: -720,
+  maxX: 1120,
+  minY: -760,
+  maxY: 1240,
 };
+
+export const ESCAPE_CHECK_OFFSCREEN_MARGIN = 95; // Allow generous off-screen orbital swings before escape-velocity discard
 
 export const ORBIT_THEMES = {
   default: {
@@ -228,7 +230,64 @@ export const ORBIT_THEMES = {
 };
 
 /**
- * Checks for collision with planets, target beacon, or out-of-bounds.
+ * Determines whether an off-screen probe has reached Keplerian escape velocity
+ * relative to the system's celestial bodies and is moving outbound (will never return).
+ * Preserves gravitationally bound (E < 0) out-of-frame elliptical orbits!
+ */
+export function hasReachedEscapeVelocity(
+  probePos,
+  probeVel,
+  planets,
+  width = CANVAS_WIDTH,
+  height = CANVAS_HEIGHT,
+  minOffscreenMargin = ESCAPE_CHECK_OFFSCREEN_MARGIN,
+  G = DEFAULT_G
+) {
+  if (!probePos || !probeVel) return false;
+  const speedSq = probeVel.x * probeVel.x + probeVel.y * probeVel.y;
+  if (speedSq < 0.01) return false;
+
+  const distOff = getOffscreenDistance(probePos, width, height);
+  if (distOff <= minOffscreenMargin) return false;
+
+  // Specific kinetic energy K = 0.5 * v^2; attractive potential U = -G*M/r; repulsive U = +G*|M|/r
+  let potential = 0;
+  let massSum = 0;
+  let comX = 0;
+  let comY = 0;
+
+  for (let i = 0; i < planets.length; i++) {
+    const p = planets[i];
+    const dx = probePos.x - p.x;
+    const dy = probePos.y - p.y;
+    const dist = Math.sqrt(dx * dx + dy * dy + SOFTENING_SQ);
+    const m = Math.abs(p.mass);
+    if (p.repulsive) {
+      potential += (G * m) / dist;
+    } else {
+      potential -= (G * m) / dist;
+      massSum += m;
+      comX += p.x * m;
+      comY += p.y * m;
+    }
+  }
+
+  const specificEnergy = 0.5 * speedSq + potential;
+  if (specificEnergy < 0) {
+    // Gravitationally bound (elliptical orbit) — let it swing back into frame!
+    return false;
+  }
+
+  // Confirm probe is moving outbound away from the attractive center-of-mass (or viewport center)
+  const refX = massSum > 0 ? comX / massSum : width / 2;
+  const refY = massSum > 0 ? comY / massSum : height / 2;
+  const radialDot = (probePos.x - refX) * probeVel.x + (probePos.y - refY) * probeVel.y;
+
+  return radialDot > 0;
+}
+
+/**
+ * Checks for collision with planets, target beacon, escape velocity, or outer boundary.
  */
 export function checkCollisions(
   probePos,
@@ -259,20 +318,23 @@ export function checkCollisions(
     }
   }
 
-  // // Check behind-the-portal overshoot:
-  // // If the probe is past minY (above portal) AND moving away into empty space (probeVel.y < -0.2),
-  // // don't leave the player waiting indefinitely in dead space.
-  // if (probePos.y < bounds.minY && probeVel.y < -0.2) {
-  //   return { type: 'lost' };
-  // }
+  // Discard off-screen probes that have genuinely reached Keplerian escape velocity
+  if (
+    probeVel &&
+    (probeVel.x !== 0 || probeVel.y !== 0) &&
+    hasReachedEscapeVelocity(probePos, probeVel, planets)
+  ) {
+    return { type: 'lost', reason: 'escape_velocity' };
+  }
 
-  // Check out-of-bounds in other directions (expanded area for orbital swings)
+  // Reasonable outer boundary in ALL 4 directions (allows generous out-of-frame orbits, prevents infinite drift)
   if (
     probePos.x < bounds.minX ||
     probePos.x > bounds.maxX ||
+    probePos.y < bounds.minY ||
     probePos.y > bounds.maxY
   ) {
-    return { type: 'lost' };
+    return { type: 'lost', reason: 'out_of_bounds' };
   }
 
   return null;
@@ -638,92 +700,98 @@ export function isSubstantiallyEscaping(
 }
 
 /**
+ * Computes spacetime warp displacement at a grid vertex (gx, gy).
+ * Warp severity scales directly with planet mass (inward pinch for gravity wells,
+ * outward bulge for anti-gravity Repulsor cores) so players can read pull/push strength visually.
+ */
+function warpGridPoint(gx, gy, planets) {
+  let dxTot = 0;
+  let dyTot = 0;
+
+  for (let i = 0; i < planets.length; i++) {
+    const p = planets[i];
+    const dx = p.x - gx;
+    const dy = p.y - gy;
+    const distSq = dx * dx + dy * dy;
+    const dist = Math.sqrt(distSq);
+    if (dist < 1) continue;
+
+    const massStrength = Math.abs(p.mass) / 2800; // ~0.5 light moon, ~1.0 medium planet, ~1.7-2.0 magnetar/singularity
+    const radiusScale = 56 * Math.max(0.65, Math.sqrt(massStrength));
+    const falloff = 1 / (1 + distSq / (radiusScale * radiusScale));
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    if (p.repulsive) {
+      const pushMag = Math.min(18, 11.5 * Math.pow(massStrength, 1.15) * falloff);
+      dxTot -= ux * pushMag;
+      dyTot -= uy * pushMag;
+    } else {
+      const rawPull = 10.5 * Math.pow(massStrength, 1.2) * falloff;
+      const pullMag = Math.min(dist * 0.45, rawPull);
+      dxTot += ux * pullMag;
+      dyTot += uy * pullMag;
+    }
+  }
+
+  return { x: gx + dxTot, y: gy + dyTot };
+}
+
+/**
  * Canvas Renderer: Spacetime Gravitational Curvature Grid
- * Renders subtle warped relativistic grid ripples around massive bodies.
+ * Smoothly subdivided grid lines whose warp severity reflects gravitational pull / repulsion push strength.
  */
 export function renderGravitationalGrid(ctx, width, height, planets, time = 0, theme = null) {
   const spacing = 32;
-  const rows = Math.ceil(height / spacing) + 1;
-  const cols = Math.ceil(width / spacing) + 1;
+  const sampleStep = 12; // Fine sampling along each line for smooth curved funnels & repulsor domes
+  const rows = Math.ceil(height / spacing);
+  const cols = Math.ceil(width / spacing);
 
   ctx.save();
-  ctx.strokeStyle = theme?.gridColor || 'rgba(56, 189, 248, 0.22)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = theme?.gridColor || 'rgba(56, 189, 248, 0.24)';
+  ctx.lineWidth = 1.0;
 
   // Horizontal warped grid lines
   for (let r = 0; r <= rows; r++) {
+    const gy = r * spacing;
     ctx.beginPath();
-    for (let c = 0; c <= cols; c++) {
-      let gx = c * spacing;
-      let gy = r * spacing;
-
-      // Warp point toward attractive masses, or push outward from repulsive cores
-      let dxTot = 0;
-      let dyTot = 0;
-      for (let i = 0; i < planets.length; i++) {
-        const p = planets[i];
-        const dx = p.x - gx;
-        const dy = p.y - gy;
-        const distSq = dx * dx + dy * dy + 400;
-        const sign = p.repulsive ? -1 : 1;
-        const pull = (sign * Math.abs(p.mass) * 0.007) / (distSq * 0.08 + 100);
-        dxTot += dx * pull;
-        dyTot += dy * pull;
-      }
-
-      const finalX = gx + dxTot;
-      const finalY = gy + dyTot;
-
-      if (c === 0) {
-        ctx.moveTo(finalX, finalY);
-      } else {
-        ctx.lineTo(finalX, finalY);
-      }
+    for (let gx = 0; gx <= width + sampleStep; gx += sampleStep) {
+      const clampedX = Math.min(width, gx);
+      const pt = warpGridPoint(clampedX, gy, planets);
+      if (gx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+      if (clampedX === width) break;
     }
     ctx.stroke();
   }
 
   // Vertical warped grid lines
   for (let c = 0; c <= cols; c++) {
+    const gx = c * spacing;
     ctx.beginPath();
-    for (let r = 0; r <= rows; r++) {
-      let gx = c * spacing;
-      let gy = r * spacing;
-
-      let dxTot = 0;
-      let dyTot = 0;
-      for (let i = 0; i < planets.length; i++) {
-        const p = planets[i];
-        const dx = p.x - gx;
-        const dy = p.y - gy;
-        const distSq = dx * dx + dy * dy + 400;
-        const sign = p.repulsive ? -1 : 1;
-        const pull = (sign * Math.abs(p.mass) * 0.007) / (distSq * 0.08 + 100);
-        dxTot += dx * pull;
-        dyTot += dy * pull;
-      }
-
-      const finalX = gx + dxTot;
-      const finalY = gy + dyTot;
-
-      if (r === 0) {
-        ctx.moveTo(finalX, finalY);
-      } else {
-        ctx.lineTo(finalX, finalY);
-      }
+    for (let gy = 0; gy <= height + sampleStep; gy += sampleStep) {
+      const clampedY = Math.min(height, gy);
+      const pt = warpGridPoint(gx, clampedY, planets);
+      if (gy === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+      if (clampedY === height) break;
     }
     ctx.stroke();
   }
 
-  // Concentric gravity ripple pulses around planets
+  // Concentric gravity ripple pulses around planets (speed/reach subtle tint for repulsors vs attractors)
   for (let i = 0; i < planets.length; i++) {
     const p = planets[i];
-    const rippleRadius = p.radius + 15 + ((time * 0.03 + i * 15) % 35);
-    const alpha = Math.max(0, 0.4 - (rippleRadius - p.radius) / 45);
+    const massScale = Math.max(0.7, Math.min(1.5, Math.abs(p.mass) / 3000));
+    const maxSpread = 28 * massScale;
+    const rippleRadius = p.radius + 12 + ((time * 0.03 + i * 15) % maxSpread);
+    const alpha = Math.max(0, 0.42 - (rippleRadius - p.radius) / (maxSpread + 18));
 
     ctx.beginPath();
     ctx.arc(p.x, p.y, rippleRadius, 0, Math.PI * 2);
-    const rippleBase = theme?.gridRipple || (p.glowColor ? p.glowColor.replace('1)', '0.5') : 'rgba(147, 197, 253, 0.5)');
+    const rippleBase = p.repulsive
+      ? 'rgba(251, 146, 60, 0.55)'
+      : theme?.gridRipple || (p.glowColor ? p.glowColor.replace('1)', '0.5') : 'rgba(147, 197, 253, 0.5)');
     ctx.strokeStyle = rippleBase.replace(/[\d\.]+\)$/, `${alpha})`);
     ctx.setLineDash([3, 4]);
     ctx.stroke();
