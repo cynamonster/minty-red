@@ -1,14 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { ArcadeHub } from './hub/ArcadeHub';
 import { StudioDashboard } from './dashboard/StudioDashboard';
 import { RootsGame } from './games/roots/RootsGame';
-import { EthnosGame } from './games/ethnos/EthnosGame';
 import { FlagshipGame, FlagHexGame } from './games/flagship/FlagshipGame';
 import { OrbitDropGame } from './games/orbitdrop/OrbitDropGame';
 import { BearingsGame, BearingLockGame } from './games/bearings/BearingsGame';
 import { MetroGame } from './games/metro/MetroGame';
 import { RelicGame } from './games/relic/RelicGame';
 import { ReviewDrawer } from './shared/components/ReviewDrawer';
+
+const EthnosGame = lazy(() =>
+  import('./games/ethnos/EthnosGame').then((m) => ({ default: m.EthnosGame }))
+);
 import { ArcadePassProvider } from './shared/context/ArcadePassContext';
 import { ArcadePassModal } from './shared/components/ArcadePassModal';
 import { ALL_GAMES, getAvailableGames, isDevSite, normalizeGameSlug } from './shared/utils/environment';
@@ -210,13 +213,15 @@ export function App() {
         />
       )}
 
-      {/* 4. Production Game: Ethnos */}
+      {/* 4. Dev Lab Game: Ethnos (lazy-loaded to keep Leaflet & polygon data out of prod bundle) */}
       {activeGame === 'ethnos' && (
-        <EthnosGame
-          onHome={handleHome}
-          onSelectGame={(slug) => handleSelectGame(slug, isReviewMode)}
-          challengeCode={challengeCode}
-        />
+        <Suspense fallback={<div className="w-full min-h-[100dvh] bg-slate-950" />}>
+          <EthnosGame
+            onHome={handleHome}
+            onSelectGame={(slug) => handleSelectGame(slug, isReviewMode)}
+            challengeCode={challengeCode}
+          />
+        </Suspense>
       )}
 
       {/* 5. Production Game: Bearings */}

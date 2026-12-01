@@ -24,19 +24,25 @@
       "slug": "ethnos",
       "title": "Ethnos",
       "version": "1.0.0",
-      "status": "shipped",
+      "status": "in_revision",
       "rating": 5,
       "tagline": "Micro Ethnoguesser",
       "description": "Anthropological composite and regional demographic guessing inspired by humanphenotypes.org.",
       "category": "Anthropology / Geography",
       "targetSessionSeconds": 40,
-      "updatedAt": "2026-11-24T20:00:00Z",
+      "updatedAt": "2026-12-01T13:00:00Z",
       "feedbackHistory": [
         {
           "rating": 5,
           "verdict": "ship",
           "notes": "Available on production. High viral engagement demographic guessing.",
           "timestamp": "2026-11-24T20:00:00Z"
+        },
+        {
+          "rating": null,
+          "verdict": "revise",
+          "notes": "Temporarily pulled from production pending dataset/brand-safety overhaul, UX fixes, and monetization upgrades. Still accessible on dev.minty.red.",
+          "timestamp": "2026-12-01T13:00:00Z"
         }
       ]
     },

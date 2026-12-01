@@ -84,21 +84,27 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       badgeColor: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
       icon: Compass,
     },
-    {
-      slug: 'ethnos',
-      title: 'ETHNOS',
-      displayTitle: 'Ethnos',
-      tagline: 'Guess where faces come from',
-      description: 'Examine demographic facial composites to pinpoint their historical homelands on the world map.',
-      stats: ethnosStats,
-      badge: 'Ethno-guesser',
-      badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-      icon: PersonStanding,
-    },
   ];
 
-  // Coming Soon games in active pipeline
+  // Coming Soon games in active pipeline (Ethnos is dev-only while in revision)
   const comingSoonGames = [
+    ...(isDev
+      ? [
+          {
+            slug: 'ethnos',
+            title: 'ETHNOS',
+            displayTitle: 'Ethnos',
+            tagline: 'Guess where faces come from',
+            description: 'Pulled from production for dataset, UX, and monetization overhaul. Available on dev for testing.',
+            stats: ethnosStats,
+            statusLabel: 'IN REVISION',
+            statusColor: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
+            dotColor: 'bg-amber-400',
+            iconBg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
+            icon: PersonStanding,
+          },
+        ]
+      : []),
     {
       slug: 'metro',
       title: 'METRO',
@@ -151,7 +157,6 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (bearingsStats?.currentStreak || 0)
     : (relicStats?.currentStreak || 0) +
       (orbitdropStats?.currentStreak || 0) +
-      (ethnosStats?.currentStreak || 0) +
       (bearingsStats?.currentStreak || 0) +
       (flagshipStats?.currentStreak || 0);
 
@@ -165,7 +170,6 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (bearingsStats?.gamesPlayed || 0)
     : (relicStats?.gamesPlayed || 0) +
       (orbitdropStats?.gamesPlayed || 0) +
-      (ethnosStats?.gamesPlayed || 0) +
       (bearingsStats?.gamesPlayed || 0) +
       (flagshipStats?.gamesPlayed || 0);
 

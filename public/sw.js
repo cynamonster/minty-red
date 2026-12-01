@@ -8,7 +8,6 @@ const PRECACHE_ASSETS = [
   '/neon-world-map.svg',
   '/BlankMap-World.svg',
   '/images/og/hub.png',
-  '/images/og/ethnos.png',
   '/images/og/orbitdrop.png',
   '/images/og/relic.png',
   '/images/og/bearings.png',

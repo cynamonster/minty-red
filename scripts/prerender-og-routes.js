@@ -19,12 +19,13 @@ const games = [
     description: 'Slingshot your space probes around the gravity of planets and steer them into the goal portal.',
     image: 'https://minty.red/images/og/orbitdrop.png',
   },
-  {
-    slug: 'ethnos',
-    title: 'Ethnos | Micro Ethnoguesser & World Faces',
-    description: 'Look at real composite portraits of people from across the globe and pinpoint their home regions on the world map.',
-    image: 'https://minty.red/images/og/ethnos.png',
-  },
+  // Pulled from production while undergoing structural revision
+  // {
+  //   slug: 'ethnos',
+  //   title: 'Ethnos | Micro Ethnoguesser & World Faces',
+  //   description: 'Look at real composite portraits of people from across the globe and pinpoint their home regions on the world map.',
+  //   image: 'https://minty.red/images/og/ethnos.png',
+  // },
   {
     slug: 'bearings',
     title: 'Bearings | Tactile Global Navigation',
