@@ -158,9 +158,35 @@ export function AdBanner({
   const IconComponent = houseAd && ICON_MAP[houseAd.icon] ? ICON_MAP[houseAd.icon] : Sparkles;
 
   const isRectangle = format === 'rectangle';
+  const isSkyscraper = format === 'skyscraper';
 
-  // Real Google AdSense Banner / Responsive Rectangle (when real slot configured, production site, & ad filled)
+  // Real Google AdSense Banner / Responsive Rectangle / Desktop Skyscraper
   if (canAttemptAdSense && adSenseReady && !adSenseFailed) {
+    if (isSkyscraper) {
+      return (
+        <aside
+          aria-label="Advertisement"
+          className={`w-[168px] flex flex-col items-center justify-center overflow-hidden rounded-2xl bg-slate-950/80 border border-slate-800/80 p-1 shadow-md font-sans normal-case text-left tracking-normal [font-variant:normal] ${className}`}
+          style={{ fontVariant: 'normal' }}
+        >
+          <div className="w-full flex items-center justify-between px-1.5 pb-1 text-[8px] font-mono text-slate-500 uppercase tracking-widest select-none">
+            <span>Sponsored</span>
+            <span className="text-[8px] text-slate-600">Ad</span>
+          </div>
+          <div className="w-[160px] min-h-[600px] flex justify-center overflow-hidden" ref={adRef}>
+            <ins
+              ref={insRef}
+              className="adsbygoogle"
+              style={{ display: 'inline-block', width: '160px', height: '600px' }}
+              data-ad-client={ADSENSE_CLIENT_ID}
+              data-ad-slot={slotId}
+              data-ad-format="vertical"
+            />
+          </div>
+        </aside>
+      );
+    }
+
     return (
       <aside
         aria-label="Advertisement"
@@ -172,7 +198,7 @@ export function AdBanner({
           <span className="text-[8px] text-slate-600">Ad</span>
         </div>
         <div
-          className={`w-full flex justify-center overflow-hidden ${isRectangle ? 'min-h-[100px]' : 'min-h-[50px]'}`}
+          className={`w-full flex justify-center overflow-hidden ${isRectangle ? 'min-h-[250px]' : 'min-h-[50px]'}`}
           ref={adRef}
         >
           <ins
@@ -180,12 +206,12 @@ export function AdBanner({
             className="adsbygoogle"
             style={
               isRectangle
-                ? { display: 'block', minWidth: '300px', width: '100%', minHeight: '100px' }
+                ? { display: 'block', minWidth: '300px', width: '100%', minHeight: '250px' }
                 : { display: 'block', minWidth: '300px', width: '100%', height: '50px' }
             }
             data-ad-client={ADSENSE_CLIENT_ID}
             data-ad-slot={slotId}
-            data-ad-format={isRectangle ? 'auto' : format === 'fluid' ? 'fluid' : 'horizontal'}
+            data-ad-format={isRectangle ? 'rectangle' : format === 'fluid' ? 'fluid' : 'horizontal'}
             data-full-width-responsive="true"
           />
         </div>
@@ -193,7 +219,8 @@ export function AdBanner({
     );
   }
 
-  if (!houseAd) {
+  // Never render duplicate horizontal house-ad cards inside desktop vertical skyscraper rails
+  if (isSkyscraper || !houseAd) {
     return null;
   }
 

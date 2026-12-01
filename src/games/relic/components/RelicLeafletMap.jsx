@@ -5,20 +5,25 @@ import '../styles/relicMap.css';
 import { Target, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 
 /**
+ * Centralized tile source configuration for easy future migration to self-hosted Protomaps/PMTiles.
+ */
+const RELIC_TILE_BASE_URL =
+  'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile';
+const RELIC_TILE_URL_TEMPLATE = `${RELIC_TILE_BASE_URL}/{z}/{y}/{x}`;
+
+/**
  * Preload initial global map tiles so panning and zooming have zero pop-in latency.
  */
 let tilesPreloaded = false;
 function preloadMapTiles() {
   if (tilesPreloaded) return;
   tilesPreloaded = true;
-  const baseUrl =
-    'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile';
   for (let z = 1; z <= 2; z++) {
     const count = Math.pow(2, z);
     for (let x = 0; x < count; x++) {
       for (let y = 0; y < count; y++) {
         const img = new Image();
-        img.src = `${baseUrl}/${z}/${y}/${x}`;
+        img.src = `${RELIC_TILE_BASE_URL}/${z}/${y}/${x}`;
       }
     }
   }
@@ -122,6 +127,7 @@ export function RelicLeafletMap({
 
   const onPinChangeRef = useRef(onPinChange);
   const isLockedRef = useRef(isLocked);
+  const lastPanZoomAtRef = useRef(0);
   useEffect(() => {
     onPinChangeRef.current = onPinChange;
   }, [onPinChange]);
@@ -147,22 +153,25 @@ export function RelicLeafletMap({
 
     preloadMapTiles();
 
-    L.tileLayer(
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-      {
-        maxZoom: 16,
-        attribution: '&copy; Esri &bull; OpenStreetMap',
-        className: 'relic-dark-tiles',
-        keepBuffer: 16,
-        updateWhenIdle: false,
-        updateWhenZooming: true,
-      }
-    ).addTo(map);
+    L.tileLayer(RELIC_TILE_URL_TEMPLATE, {
+      maxZoom: 16,
+      attribution: '&copy; Esri &bull; OpenStreetMap',
+      className: 'relic-dark-tiles',
+      keepBuffer: 16,
+      updateWhenIdle: false,
+      updateWhenZooming: true,
+    }).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
 
+    // Debounce accidental pin drops immediately after drag or pinch-zoom on mobile
+    map.on('dragend zoomend', () => {
+      lastPanZoomAtRef.current = Date.now();
+    });
+
     map.on('click', (e) => {
       if (isLockedRef.current) return;
+      if (Date.now() - lastPanZoomAtRef.current < 140) return;
       const { lat, lng } = e.latlng;
       let normalizedLng = lng;
       while (normalizedLng > 180) normalizedLng -= 360;
@@ -343,11 +352,11 @@ export function RelicLeafletMap({
       <div className="relic-hud-corner relic-hud-bl" />
       <div className="relic-hud-corner relic-hud-br" />
 
-      {/* Floating Monospace HUD: Coordinates & Status */}
-      <div className="absolute top-2.5 left-3 z-30 flex items-center gap-2 pointer-events-none select-none">
-        <div className="px-2.5 py-1 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 shadow-lg text-[11px] font-mono tracking-wider flex items-center gap-2">
+      {/* Floating Monospace HUD: Coordinates & Status (constrained so it never overlaps zoom controls) */}
+      <div className="absolute top-2.5 left-2.5 right-[112px] z-30 flex items-center pointer-events-none select-none">
+        <div className="max-w-full px-2 py-1 rounded-md bg-slate-950/85 backdrop-blur-md border border-cyan-500/30 shadow-lg text-[10px] font-mono tracking-wide flex items-center gap-1.5 overflow-hidden">
           <span
-            className={`w-2 h-2 rounded-full ${
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               isLocked
                 ? 'bg-amber-400 animate-pulse'
                 : userPin
@@ -355,20 +364,16 @@ export function RelicLeafletMap({
                 : 'bg-cyan-400'
             }`}
           />
-          <span className="text-cyan-400 font-bold uppercase text-[10px]">
-            {isLocked
-              ? 'LOCKED 🔒'
-              : userPin
-              ? 'CALIBRATED 📍'
-              : 'ACQUIRING 🌐'}
+          <span className="text-cyan-400 font-bold uppercase shrink-0">
+            {isLocked ? 'LOCKED' : userPin ? 'PIN' : 'MAP'}
           </span>
-          <span className="text-slate-600">|</span>
-          <span className="text-slate-300 font-medium">
+          <span className="text-slate-600 shrink-0">|</span>
+          <span className="text-slate-300 font-medium truncate">
             {userPin
               ? `${formatCoord(userPin.lat, true)} ${formatCoord(userPin.lng, false)}`
               : hudCoords
               ? `${formatCoord(hudCoords.lat, true)} ${formatCoord(hudCoords.lng, false)}`
-              : 'TAP TO MARK ORIGIN'}
+              : 'TAP TO DROP PIN'}
           </span>
         </div>
       </div>

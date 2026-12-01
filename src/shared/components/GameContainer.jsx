@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavBar } from './NavBar';
 import { ConfettiCanvas } from './ConfettiCanvas';
+import { AdBanner } from './AdBanner';
 
 /**
  * GameContainer
@@ -9,6 +10,7 @@ import { ConfettiCanvas } from './ConfettiCanvas';
  * - Full-bleed outer shell: w-full min-h-[100dvh] flex flex-col items-center relative overflow-x-hidden
  * - Standardized Top NavBar: w-full max-w-md mx-auto px-4 py-3
  * - Canonical Viewbox: w-full max-w-md mx-auto px-4 py-2 flex flex-col flex-1 pb-10
+ * - Optional desktop side-rail skyscraper slots (xl+) via `desktopRailGame` without shifting mobile layout
  * - Never includes the bottom suite list drawer inside gameplay/menus
  */
 export function GameContainer({
@@ -17,6 +19,7 @@ export function GameContainer({
   streak = 0,
   onHome,
   showConfetti = false,
+  desktopRailGame = null,
   className = '',
   viewboxClassName = '',
   style,
@@ -36,6 +39,18 @@ export function GameContainer({
         streak={streak}
         onHome={onHome}
       />
+
+      {/* Desktop Side-Rail Ad Inventory (only visible on xl+ viewports when AdSense fills; hidden for Pass/Dev/Standalone) */}
+      {desktopRailGame && (
+        <>
+          <div className="hidden xl:flex fixed left-4 2xl:left-8 top-1/2 -translate-y-1/2 z-10 pointer-events-auto">
+            <AdBanner game={desktopRailGame} format="skyscraper" />
+          </div>
+          <div className="hidden xl:flex fixed right-4 2xl:right-8 top-1/2 -translate-y-1/2 z-10 pointer-events-auto">
+            <AdBanner game={desktopRailGame} format="skyscraper" />
+          </div>
+        </>
+      )}
 
       {/* Standardized Centered Viewbox */}
       <div className={`w-full max-w-md mx-auto px-4 py-2 flex flex-col flex-1 pb-10 ${viewboxClassName}`}>
