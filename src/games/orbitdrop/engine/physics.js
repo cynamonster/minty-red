@@ -879,6 +879,18 @@ export function renderBonusStars(ctx, bonusStars, collectedStarIds = [], time = 
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
+
+    // "+500 PTS" indicator above the Data Star (distinct warm gold vs cyan orbit bonus)
+    ctx.save();
+    ctx.font = 'bold 9.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#fde047';
+    const labelY = star.y < 64 ? star.y + r + 11 : star.y - r - 10;
+    ctx.fillText(`+${star.bonus || 500} PTS`, star.x, labelY);
+    ctx.restore();
   }
   ctx.restore();
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sparkles, ArrowRight, Gamepad2, Compass, TrainFront, Orbit, Anchor, RotateCcwClock, DiagramFlowVertical } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
-import { getAvailableGames } from '../utils/environment';
+import { PUBLIC_GAMES } from '../utils/environment';
 import { trackNextGameClick } from '../analytics/analyticsService';
 
 const ALL_GAMES = [
@@ -64,8 +64,10 @@ const ALL_GAMES = [
 ];
 
 export function NextGameDrawer({ currentGameSlug, onSelectGame }) {
-  const availableSlugs = getAvailableGames();
-  const suggestions = ALL_GAMES.filter((g) => g.slug !== currentGameSlug && availableSlugs.includes(g.slug));
+  // Only promote live production games — exclude Coming Soon / Lab prototypes
+  const suggestions = ALL_GAMES.filter(
+    (g) => g.slug !== currentGameSlug && PUBLIC_GAMES.includes(g.slug)
+  );
 
   if (suggestions.length === 0) {
     return null;

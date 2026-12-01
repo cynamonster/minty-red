@@ -82,7 +82,6 @@ const FLAWLESS_BONUS = 2500;
 const FIXED_STEP_MS = 1000 / 60;
 const ORBITDROP_LAUNCH_DATE_UTC = Date.UTC(2026, 10, 24); // 2026-11-24 = Puzzle #1
 const DAILY_RESULT_STORAGE_KEY = 'minty_orbitdrop_daily_result_v1';
-const TUTORIAL_COMPLETED_STORAGE_KEY = 'minty_orbitdrop_round1_completed_v1';
 
 // Custom Themes Feature Flag
 const ENABLE_CUSTOM_THEMES = true;
@@ -118,31 +117,6 @@ function loadSavedDailyResult(dateKey) {
 function persistDailyResult(payload) {
   try {
     localStorage.setItem(DAILY_RESULT_STORAGE_KEY, JSON.stringify(payload));
-  } catch (_) {}
-}
-
-function hasCompletedRound1Before() {
-  try {
-    if (localStorage.getItem(TUTORIAL_COMPLETED_STORAGE_KEY) === '1') {
-      return true;
-    }
-    const existingStats = getGameStats('orbitdrop');
-    if ((existingStats.totalCorrect || 0) > 0 || (existingStats.gamesPlayed || 0) > 0) {
-      return true;
-    }
-    if (localStorage.getItem(DAILY_RESULT_STORAGE_KEY)) {
-      return true;
-    }
-    if (Object.keys(getArchiveHistory('orbitdrop')).length > 0) {
-      return true;
-    }
-  } catch (_) {}
-  return false;
-}
-
-function markRound1Completed() {
-  try {
-    localStorage.setItem(TUTORIAL_COMPLETED_STORAGE_KEY, '1');
   } catch (_) {}
 }
 
@@ -297,10 +271,6 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
   const resetTimerRef = useRef(null);
   const currentMissionRef = useRef(null);
   const initializedRef = useRef(false);
-  const hasCompletedRound1Ref = useRef(null);
-  if (hasCompletedRound1Ref.current === null) {
-    hasCompletedRound1Ref.current = hasCompletedRound1Before();
-  }
 
   // State refs for animation loop / timer callbacks
   const modeRef = useRef(mode);
@@ -784,11 +754,6 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       const mission = currentMissionRef.current;
       if (!mission) return;
 
-      if (!hasCompletedRound1Ref.current) {
-        hasCompletedRound1Ref.current = true;
-        markRound1Completed();
-      }
-
       const attempts = Math.max(1, missionAttemptsRef.current);
       const isBullseye = attempts === 1;
       soundEngine.playPortalCapture(isBullseye);
@@ -1031,7 +996,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             soundEngine.playStarCollect();
             spawnExplosion(star.x, star.y, '#fde047', 16);
             floatingAlertsRef.current.push({
-              text: `+${star.bonus || 500} DATA STAR`,
+              text: `+${star.bonus || 500} PTS`,
               x: star.x,
               y: star.y - 10,
               life: 85,
@@ -1196,10 +1161,10 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       // 5. Launch Pad Base
       renderLauncherBase(ctx, mission.launcher, isDraggingRef.current, currentThemeRef.current);
 
-      // 5b. Level 1 Tutorial Guide (shown on every attempt of round 1 until round 1 is completed)
+      // 5b. Level 1 Tutorial Guide (shown on round 1 before first launch)
       if (
-        !hasCompletedRound1Ref.current &&
         currentMissionIdxRef.current === 0 &&
+        missionAttemptsRef.current === 0 &&
         probeStateRef.current?.status === 'ready' &&
         !isDraggingRef.current
       ) {
@@ -2091,39 +2056,11 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               </button>
             </div>
 
-            {/* Active Mechanics Badges & Mission Brief Line */}
-            {(activeMission?.brief ||
-              activeMission?.planets?.some((p) => p.repulsive) ||
-              activeMission?.wormholes?.length > 0 ||
-              activeMission?.bonusStars?.length > 0) && (
-              <div className="flex flex-col items-center gap-1 px-2 pt-0.5">
-                {(activeMission?.planets?.some((p) => p.repulsive) ||
-                  activeMission?.wormholes?.length > 0 ||
-                  activeMission?.bonusStars?.length > 0) && (
-                  <div className="flex items-center justify-center flex-wrap gap-1.5">
-                    {activeMission.planets?.some((p) => p.repulsive) && (
-                      <span className="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/35 text-orange-300 text-[10px] font-mono font-bold">
-                        − Repulsor Core
-                      </span>
-                    )}
-                    {activeMission.wormholes?.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-400/35 text-purple-300 text-[10px] font-mono font-bold">
-                        ◎ Warp Pair
-                      </span>
-                    )}
-                    {activeMission.bonusStars?.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold">
-                        ★ +500 Data Star
-                      </span>
-                    )}
-                  </div>
-                )}
-                {activeMission?.brief && (
-                  <p className="text-[11px] text-slate-400 text-center leading-snug">
-                    {activeMission.brief}
-                  </p>
-                )}
-              </div>
+            {/* Subtle Mission Brief Line */}
+            {activeMission?.brief && (
+              <p className="text-[11px] text-slate-400 text-center px-2 pt-0.5 leading-snug">
+                {activeMission.brief}
+              </p>
             )}
           </div>
         )}
