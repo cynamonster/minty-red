@@ -16,6 +16,7 @@ import { GeodesicRevealCard } from './components/GeodesicRevealCard';
 import { GameContainer } from '../../shared/components/GameContainer';
 import { AdBanner } from '../../shared/components/AdBanner';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { DailyPercentileChart } from '../../shared/components/DailyPercentileChart';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
@@ -384,7 +385,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
   useEffect(() => {
     if (!savedTodayRecord || isStandalone) return;
     fetch(
-      `/api/bearings/daily-stats?date=${encodeURIComponent(savedTodayRecord.dateKey)}&score=${encodeURIComponent(savedTodayRecord.score || 0)}`
+      `/api/daily-stats?game=bearings&date=${encodeURIComponent(savedTodayRecord.dateKey)}&score=${encodeURIComponent(savedTodayRecord.score || 0)}&maxScore=${DAILY_MAX_SCORE}`
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -786,14 +787,14 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
 
         // Submit anonymous daily score to Cloudflare Edge KV for real global percentile
         if (!isStandalone) {
-          fetch('/api/bearings/daily-stats', {
+          fetch('/api/daily-stats', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              game: 'bearings',
               dateKey: today,
               score: finalScore,
-              avgError: avgErr,
-              bossSolved,
+              maxScore: DAILY_MAX_SCORE,
             }),
           })
             .then((r) => (r.ok ? r.json() : null))
@@ -1422,17 +1423,19 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
                 </div>
               )}
 
-              {/* Global Percentile Banner (Live from Cloudflare Edge KV) */}
-              {mode === 'daily' && dailyGlobalStats && dailyGlobalStats.count >= 2 && (
-                <div className="mt-3 px-3 py-2 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-between text-[11px] font-mono">
-                  <span className="flex items-center gap-1.5 text-orange-300 font-bold">
-                    <Users className="w-3.5 h-3.5" />
-                    Top {Math.max(1, 100 - (dailyGlobalStats.percentile || 50))}% Today
-                  </span>
-                  <span className="text-slate-400">
-                    Global avg: <strong className="text-white">±{dailyGlobalStats.avgError}°</strong> ({dailyGlobalStats.count.toLocaleString()})
-                  </span>
-                </div>
+              {/* Normal Distribution & Global Percentile */}
+              {mode === 'daily' && (
+                <DailyPercentileChart
+                  game="bearings"
+                  score={totalScore}
+                  maxScore={DAILY_MAX_SCORE}
+                  dateKey={savedTodayRecord?.dateKey || getTodayKey()}
+                  isDaily={mode === 'daily'}
+                  accentColor="#fb923c"
+                  externalStats={dailyGlobalStats}
+                  skipFetch={true}
+                  className="mt-3"
+                />
               )}
 
               <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3.5 border-t border-slate-800/80 text-center">

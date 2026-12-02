@@ -39,6 +39,7 @@ import {
 import { GameContainer } from '../../shared/components/GameContainer';
 import { AdBanner } from '../../shared/components/AdBanner';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { DailyPercentileChart } from '../../shared/components/DailyPercentileChart';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
@@ -966,6 +967,15 @@ export function FlagshipGame({
                   compact
                 />
 
+                <DailyPercentileChart
+                  game="flagship"
+                  score={savedDailyDispatch.totalScore}
+                  maxScore={5000}
+                  dateKey={savedDailyDispatch.dateKey}
+                  isDaily={true}
+                  accentColor="#fbbf24"
+                />
+
                 <div className="flex items-center justify-between text-[10px] font-mono-code text-slate-400 pt-0.5">
                   <span className="flex items-center gap-1">
                     <Clock className="w-3 h-3 text-sky-400" />
@@ -1549,6 +1559,16 @@ export function FlagshipGame({
                   </div>
                 )}
               </div>
+            )}
+            {mode === 'daily' && (
+              <DailyPercentileChart
+                game="flagship"
+                score={totalScore}
+                maxScore={5000}
+                isDaily={true}
+                accentColor="#fbbf24"
+                className="mt-2"
+              />
             )}
           </div>
 

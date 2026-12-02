@@ -34,6 +34,7 @@ import { NavBar } from '../../shared/components/NavBar';
 import { ConfettiCanvas } from '../../shared/components/ConfettiCanvas';
 import { AdBanner } from '../../shared/components/AdBanner';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { DailyPercentileChart } from '../../shared/components/DailyPercentileChart';
 import { GameInfoFooter } from '../../shared/components/GameInfoFooter';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
@@ -411,7 +412,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
 
       // Fetch live global daily percentile silently if available
       fetch(
-        `/api/orbitdrop/daily-stats?date=${encodeURIComponent(today)}&score=${encodeURIComponent(saved.score || 0)}`
+        `/api/daily-stats?game=orbitdrop&date=${encodeURIComponent(today)}&score=${encodeURIComponent(saved.score || 0)}&maxScore=30000`
       )
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -838,14 +839,14 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
         });
 
         // Submit anonymous completion to Cloudflare Edge daily stats for global percentile
-        fetch('/api/orbitdrop/daily-stats', {
+        fetch('/api/daily-stats', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            game: 'orbitdrop',
             dateKey: today,
             score: finalScore,
-            probes: probesUsed,
-            flawless: isFlawlessRun,
+            maxScore: 30000,
           }),
         })
           .then((r) => (r.ok ? r.json() : null))
@@ -2453,21 +2454,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               </div>
             )}
 
-            {/* Live Global Daily Percentile Pill (when Cloudflare KV stats are live) */}
-            {mode === 'daily' && !activeDateKey && dailyGlobalStats?.live && dailyGlobalStats.count >= 2 && (
-              <div className="px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-[11px] text-emerald-200">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>
-                    {dailyGlobalStats.percentile !== null
-                      ? `Top ${Math.max(1, 100 - dailyGlobalStats.percentile)}% of pilots today`
-                      : `${dailyGlobalStats.count.toLocaleString()} pilots today`}
-                  </span>
-                </div>
-                <span className="font-mono text-emerald-300 font-semibold">
-                  Avg {dailyGlobalStats.avgProbes}p
-                </span>
-              </div>
+            {/* Normal Distribution & Global Daily Percentile */}
+            {mode === 'daily' && !activeDateKey && (
+              <DailyPercentileChart
+                game="orbitdrop"
+                score={score}
+                maxScore={30000}
+                isDaily={true}
+                accentColor="#34d399"
+                externalStats={dailyGlobalStats}
+                skipFetch={true}
+              />
             )}
 
             {/* Scorecard Card */}

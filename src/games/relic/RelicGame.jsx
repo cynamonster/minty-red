@@ -26,6 +26,7 @@ import {
 import { calculateDistanceKm } from '../../shared/components/VectorMap';
 import { GameContainer } from '../../shared/components/GameContainer';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { DailyPercentileChart } from '../../shared/components/DailyPercentileChart';
 import { AdBanner } from '../../shared/components/AdBanner';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
@@ -1183,6 +1184,18 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
               Next Daily Puzzle in{' '}
               <span className="text-[#e5c470] font-bold">{nextDailyCountdown}</span> UTC
             </div>
+          )}
+
+          {runMeta.originMode === 'daily' && (
+            <DailyPercentileChart
+              game="relic"
+              score={totalScore}
+              maxScore={MAX_GAME_SCORE}
+              dateKey={runMeta.dateKey}
+              isDaily={true}
+              accentColor="#d4af37"
+              className="mb-3"
+            />
           )}
 
           {/* Action Buttons */}

@@ -40,6 +40,10 @@ function computeSummary(record, playerScore = null) {
   const avgScore = Math.round(record.sumScore / record.count);
   const avgError = Number((record.sumAvgError / record.count).toFixed(1));
   const bossSolveRate = Math.round(((record.bossSolvedCount || 0) / record.count) * 100);
+  const variance = record.sumScoreSq
+    ? Math.max(0, record.sumScoreSq / record.count - (record.sumScore / record.count) ** 2)
+    : 0;
+  const stdDev = record.count >= 2 && variance > 0 ? Math.round(Math.sqrt(variance)) : null;
 
   let percentile = null;
   if (playerScore !== null && Number.isFinite(playerScore) && record.count >= 2) {
@@ -60,6 +64,7 @@ function computeSummary(record, playerScore = null) {
     live: true,
     count: record.count,
     avgScore,
+    stdDev,
     avgError,
     bossSolveRate,
     percentile,
@@ -145,6 +150,7 @@ export async function onRequestPost(context) {
     const bucket = scoreToBucket(score);
     record.count += 1;
     record.sumScore += score;
+    record.sumScoreSq = (record.sumScoreSq || 0) + score * score;
     record.sumAvgError = Math.round((record.sumAvgError + avgError) * 10) / 10;
     if (body?.bossSolved) record.bossSolvedCount += 1;
     record.scoreBuckets[bucket] = (record.scoreBuckets[bucket] || 0) + 1;

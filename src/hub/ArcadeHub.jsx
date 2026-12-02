@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Compass,
   Sparkles,
@@ -17,6 +17,8 @@ import {
   Crown,
   DiagramFlowVertical,
   Satellite,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import { soundEngine } from '../shared/audio/soundEngine';
 import { getGameStats } from '../shared/storage/playerStorage';
@@ -26,8 +28,24 @@ import { useArcadePass } from '../shared/context/ArcadePassContext';
 
 export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
   const [muted, setMuted] = useState(soundEngine.isMuted());
+  const [utcCountdown, setUtcCountdown] = useState('');
   const { isPassHolder, openPassModal } = useArcadePass();
   const isDev = isDevSite();
+
+  useEffect(() => {
+    const updateCountdown = () => {
+      const now = new Date();
+      const nextUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+      const diff = Math.max(0, Math.floor((nextUtc - now.getTime()) / 1000));
+      const h = String(Math.floor(diff / 3600)).padStart(2, '0');
+      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+      const s = String(diff % 60).padStart(2, '0');
+      setUtcCountdown(`${h}:${m}:${s}`);
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Production Games Stats
   const orbitdropStats = getGameStats('orbitdrop');
@@ -185,10 +203,12 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (bearingsStats?.gamesPlayed || 0) +
       (flagshipStats?.gamesPlayed || 0);
 
+  const completedTodayCount = liveProductionGames.filter((g) => g.stats?.todayCompleted).length;
+
   return (
     <div className="min-h-[100dvh] w-full flex flex-col bg-[#07090e] text-slate-100 select-none">
       {/* Top System Header */}
-      <header className="w-full max-w-md mx-auto px-4 py-3 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/70 backdrop-blur sticky top-0 z-30">
+      <header className="w-full max-w-md md:max-w-3xl mx-auto px-4 py-3 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/70 backdrop-blur sticky top-0 z-30">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-emerald-400 flex items-center justify-center font-black text-slate-950 text-sm shadow-md shadow-emerald-500/30">
             <GamepadDirectional size={20} />
@@ -229,7 +249,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       </header>
 
       {/* Main Arcade Feed */}
-      <main className="flex-1 w-full max-w-md mx-auto px-4 py-5 flex flex-col justify-between">
+      <main className="flex-1 w-full max-w-md md:max-w-3xl mx-auto px-4 py-5 flex flex-col justify-between">
         
         {/* Full Cyberpunk Hero Pitch */}
         <section className="mb-4 space-y-1.5">
@@ -279,15 +299,78 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
           </div>
         )} */}
 
+        {/* DAILY SWEEP CHECKLIST */}
+        <section className="mb-4 rounded-2xl p-3 bg-slate-950/90 border border-slate-800/90 shadow-md">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                Daily Sweep
+              </span>
+              <span className="text-xs font-black font-mono text-white">
+                {completedTodayCount} / {liveProductionGames.length}
+              </span>
+              {completedTodayCount === liveProductionGames.length && (
+                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase">
+                  All Clear
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400">
+              <Clock className="w-3 h-3 text-slate-500" />
+              <span>Resets in {utcCountdown} UTC</span>
+            </div>
+          </div>
+
+          <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden mb-2.5">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500"
+              style={{ width: `${(completedTodayCount / liveProductionGames.length) * 100}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {liveProductionGames.map((g) => {
+              const done = Boolean(g.stats?.todayCompleted);
+              return (
+                <a
+                  key={g.slug}
+                  href={`/${g.slug}`}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      soundEngine.playTap();
+                      onSelectGame(g.slug);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all ${
+                    done
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-cyan-500/50 hover:text-white'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                  ) : (
+                    <span className="w-2 h-2 rounded-full bg-slate-600 shrink-0" />
+                  )}
+                  <span>{g.displayTitle}</span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+
         {/* LIVE PRODUCTION CABINETS */}
-        <section className="mb-4 space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5 px-0.5">
+        <section className="mb-4">
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2 px-0.5">
             <span className="text-cyan-400 font-bold tracking-wider">// NOW AVAILABLE</span>
             {/* <span className="text-slate-500 font-semibold">- - - - - -</span> */}
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {liveProductionGames.map((g) => {
             const Icon = g.icon;
+            const doneToday = Boolean(g.stats?.todayCompleted);
             return (
               <a
                 key={g.slug}
@@ -299,35 +382,44 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
                     onSelectGame(g.slug);
                   }
                 }}
-                className="block group cursor-pointer rounded-2xl p-3 bg-slate-950 border border-slate-800/90 hover:border-cyan-500/50 shadow-md shadow-cyan-500/5 active:scale-[0.99] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-cyan-400/40"
+                className="flex flex-col justify-between group cursor-pointer rounded-2xl p-3 bg-slate-950 border border-slate-800/90 hover:border-cyan-500/50 shadow-md shadow-cyan-500/5 active:scale-[0.99] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-cyan-400/40"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-cyan-400 group-hover:text-cyan-300 transition-colors">
-                      <Icon className="w-4.5 h-4.5 stroke-[2.2]" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 font-mono">
-                        <h2 className="text-sm font-black text-white tracking-tight uppercase group-hover:text-cyan-300 transition-colors">
-                          {g.title}
-                        </h2>
-                        <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded border font-bold uppercase ${g.badgeColor}`}>
-                          {g.badge}
-                        </span>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-cyan-400 group-hover:text-cyan-300 transition-colors">
+                        <Icon className="w-4.5 h-4.5 stroke-[2.2]" />
                       </div>
-                      <div className="text-[10px] text-slate-400 font-sans">{g.tagline}</div>
+                      <div>
+                        <div className="flex items-center gap-1.5 font-mono">
+                          <h2 className="text-sm font-black text-white tracking-tight uppercase group-hover:text-cyan-300 transition-colors">
+                            {g.title}
+                          </h2>
+                          {doneToday ? (
+                            <span className="text-[8px] font-mono px-1.5 py-0.2 rounded border font-bold uppercase bg-emerald-500/15 text-emerald-300 border-emerald-500/35 flex items-center gap-0.5">
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              Done
+                            </span>
+                          ) : (
+                            <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded border font-bold uppercase ${g.badgeColor}`}>
+                              {g.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-sans">{g.tagline}</div>
+                      </div>
                     </div>
+
+                    <span className="px-2.5 py-1 rounded-lg bg-cyan-400 text-slate-950 font-black text-[11px] uppercase group-hover:bg-cyan-300 group-hover:scale-105 transition-all shadow-md shadow-cyan-400/20 flex items-center gap-1 font-mono shrink-0">
+                      <Play className="w-2.5 h-2.5 fill-current" />
+                      <span>{doneToday ? 'VIEW' : 'PLAY'}</span>
+                    </span>
                   </div>
 
-                  <span className="px-2.5 py-1 rounded-lg bg-cyan-400 text-slate-950 font-black text-[11px] uppercase group-hover:bg-cyan-300 group-hover:scale-105 transition-all shadow-md shadow-cyan-400/20 flex items-center gap-1 font-mono">
-                    <Play className="w-2.5 h-2.5 fill-current" />
-                    <span>PLAY</span>
-                  </span>
+                  <p className="mt-2 text-[11px] text-slate-400 font-sans leading-relaxed">
+                    {g.description}
+                  </p>
                 </div>
-
-                <p className="mt-2 text-[11px] text-slate-400 font-sans leading-relaxed">
-                  {g.description}
-                </p>
 
                 <div className="mt-2 pt-1.5 border-t border-slate-900 flex items-center justify-between text-[9px] font-mono text-slate-500">
                   <span>HIGH SCORE: <strong className="text-slate-300">{g.stats?.highScore || 0} PTS</strong></span>
@@ -336,14 +428,17 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               </a>
             );
           })}
+          </div>
         </section>
 
         {/* COMING SOON CABINETS: In-Progress Games */}
-        <section className="mb-4 space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5 px-0.5">
+        <section className="mb-4">
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2 px-0.5">
             <span className="text-amber-400 font-bold tracking-wider">// COMING SOON</span>
             <span className="text-slate-500 font-semibold font-mono">IN DEVELOPMENT</span>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
 
           {comingSoonGames.map((g) => {
             const Icon = g.icon;
@@ -394,6 +489,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               </div>
             );
           })}
+          </div>
         </section>
 
         {/* Hub Instructions / How It Works */}

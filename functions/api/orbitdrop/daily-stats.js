@@ -38,6 +38,10 @@ function computeSummary(record, playerScore = null) {
 
   const avgProbes = Number((record.sumProbes / record.count).toFixed(1));
   const avgScore = Math.round(record.sumScore / record.count);
+  const variance = record.sumScoreSq
+    ? Math.max(0, record.sumScoreSq / record.count - (record.sumScore / record.count) ** 2)
+    : 0;
+  const stdDev = record.count >= 2 && variance > 0 ? Math.round(Math.sqrt(variance)) : null;
 
   let percentile = null;
   if (playerScore !== null && Number.isFinite(playerScore) && record.count >= 2) {
@@ -60,6 +64,7 @@ function computeSummary(record, playerScore = null) {
     count: record.count,
     avgProbes,
     avgScore,
+    stdDev,
     percentile,
   };
 }
@@ -144,6 +149,7 @@ export async function onRequestPost(context) {
     record.count += 1;
     record.sumProbes += probes;
     record.sumScore += score;
+    record.sumScoreSq = (record.sumScoreSq || 0) + score * score;
     if (body?.flawless) record.flawlessCount += 1;
     record.scoreBuckets[bucket] = (record.scoreBuckets[bucket] || 0) + 1;
 

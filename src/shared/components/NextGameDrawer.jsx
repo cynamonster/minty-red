@@ -1,8 +1,9 @@
 import React from 'react';
-import { Sparkles, ArrowRight, Gamepad2, Compass, TrainFront, Orbit, Anchor, RotateCcwClock, DiagramFlowVertical } from 'lucide-react';
+import { Sparkles, ArrowRight, Gamepad2, Compass, TrainFront, Orbit, Anchor, RotateCcwClock, DiagramFlowVertical, CheckCircle2 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { PUBLIC_GAMES } from '../utils/environment';
 import { trackNextGameClick } from '../analytics/analyticsService';
+import { getGameStats } from '../storage/playerStorage';
 
 const ALL_GAMES = [
   {
@@ -64,10 +65,15 @@ const ALL_GAMES = [
 ];
 
 export function NextGameDrawer({ currentGameSlug, onSelectGame }) {
-  // Only promote live production games — exclude Coming Soon / Lab prototypes
+  // Only promote live production games, prioritizing unplayed dailies first
   const suggestions = ALL_GAMES.filter(
     (g) => g.slug !== currentGameSlug && PUBLIC_GAMES.includes(g.slug)
-  );
+  )
+    .map((g) => ({
+      ...g,
+      doneToday: Boolean(getGameStats(g.slug)?.todayCompleted),
+    }))
+    .sort((a, b) => Number(a.doneToday) - Number(b.doneToday));
 
   if (suggestions.length === 0) {
     return null;
@@ -107,9 +113,16 @@ export function NextGameDrawer({ currentGameSlug, onSelectGame }) {
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     {game.title}
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-slate-300 font-normal">
-                      {game.badge}
-                    </span>
+                    {game.doneToday ? (
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-semibold inline-flex items-center gap-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        Done
+                      </span>
+                    ) : (
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-slate-200 font-medium">
+                        Unplayed Daily
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-400">{game.subtitle}</div>
                 </div>

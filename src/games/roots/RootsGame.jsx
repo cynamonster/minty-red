@@ -23,6 +23,8 @@ import {
 } from '../../shared/storage/playerStorage';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
 import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
+import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { DailyPercentileChart } from '../../shared/components/DailyPercentileChart';
 import {
   shareResult,
   generateCanvasBadge,
@@ -799,6 +801,17 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                 </button>
               </div>
 
+              {mode === 'daily' && (
+                <DailyPercentileChart
+                  game="roots"
+                  score={totalScore}
+                  maxScore={MAX_DAILY_SCORE}
+                  isDaily={true}
+                  accentColor="#e76f51"
+                  className="mt-3"
+                />
+              )}
+
               {copyFeedback && (
                 <div className="text-[11px] font-mono text-[#f4a261] font-semibold mt-2 animate-pulse">
                   {copyFeedback}
@@ -835,6 +848,7 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
           </div>
 
           <div className="w-full pt-2">
+            <NextGameDrawer currentGameSlug="roots" onSelectGame={onSelectGame} />
             <AdBanner game="roots" onSelectGame={onSelectGame} />
           </div>
 
@@ -991,6 +1005,7 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
           )}
 
           <div className="w-full pt-2">
+            <NextGameDrawer currentGameSlug="roots" onSelectGame={onSelectGame} />
             <AdBanner game="roots" onSelectGame={onSelectGame} />
           </div>
         </div>
