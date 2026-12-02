@@ -50,8 +50,19 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
     if (!isMutedNow) soundEngine.playTap();
   };
 
-  // Live production games (available on production and dev)
+  // Live production games ordered by viral daily prominence
   const liveProductionGames = [
+    {
+      slug: 'bearings',
+      title: 'BEARINGS°',
+      displayTitle: 'Bearings°',
+      tagline: 'Test your mental map of the world',
+      description: 'Test your mental map of the world by navigating across global landmarks, cities, and corridors on an interactive 360° precision geodesic compass dial.',
+      stats: bearingsStats,
+      badge: 'DAILY',
+      badgeColor: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+      icon: Compass,
+    },
     {
       slug: 'relic',
       title: 'RELIC',
@@ -59,9 +70,20 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       tagline: 'Place the Origin • Date the Era',
       description: 'Five curated museum treasures each day across 3000 BCE – 1900 CE. Inspect physical lab notes, pinpoint origins on the atlas, and catalog countless world artifacts.',
       stats: relicStats,
-      badge: 'ARCHIVE',
+      badge: 'DAILY',
       badgeColor: 'bg-[#d4af37]/15 text-[#e5c470] border-[#d4af37]/35',
       icon: RotateCcwClock,
+    },
+    {
+      slug: 'roots',
+      title: 'ROOTS',
+      displayTitle: 'Roots',
+      tagline: 'Name where last names come from',
+      description: 'Pinpoint the historic homeland of 500+ global surnames. Daily 6 Surnames & Endless Migration Streak.',
+      stats: rootsStats,
+      badge: 'DAILY',
+      badgeColor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+      icon: DiagramFlowVertical,
     },
     {
       slug: 'flagship',
@@ -70,31 +92,20 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       tagline: 'Flag Identification',
       description: 'Identify sovereign naval ensigns from abstract optical color signals before boiler steam pressure vents!',
       stats: flagshipStats,
-      badge: 'TRENDING',
+      badge: 'DAILY',
       badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
       icon: Anchor,
     },
     {
-      slug: 'bearings',
-      title: 'BEARINGS°',
-      displayTitle: 'Bearings°',
-      tagline: 'Test your mental map of the world',
-      description: 'Test your mental map of the world by navigating across global landmarks, cities, and corridors on an interactive 360° precision geodesic compass dial.',
-      stats: bearingsStats,
-      badge: 'PRECISION',
-      badgeColor: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-      icon: Compass,
-    },
-    {
-      slug: 'roots',
-      title: 'ROOTS',
-      displayTitle: 'Roots',
-      tagline: 'Name where last names come from',
-      description: 'Pinpoint the historic homeland of 280+ global surnames. Daily 5 Surnames & Endless Migration Streak.',
-      stats: rootsStats,
-      badge: 'DAILY',
-      badgeColor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-      icon: DiagramFlowVertical,
+      slug: 'orbitdrop',
+      title: 'ORBITDROP',
+      displayTitle: 'OrbitDrop',
+      tagline: 'Gravity Slingshot',
+      description: 'Slingshot around stars and planets while launching your probes through outer space across 5 daily rounds or infinite mode.',
+      stats: orbitdropStats,
+      badge: 'ARCADE',
+      badgeColor: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+      icon: Orbit,
     },
   ];
 
@@ -268,90 +279,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
           </div>
         )} */}
 
-        {/* SPOTLIGHT CABINET 01: OrbitDrop (100% Clickable Card) */}
-        <section className="mb-4">
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5 px-0.5">
-            <span className="text-emerald-400 font-bold tracking-wider">// FEATURED GAME</span>
-            {/* <span className="text-slate-500">FREE PLAY ACTIVE</span> */}
-          </div>
-
-          <a
-            href="/orbitdrop"
-            onClick={(e) => {
-              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                e.preventDefault();
-                soundEngine.playTap();
-                onSelectGame('orbitdrop');
-              }
-            }}
-            className="block group cursor-pointer rounded-2xl p-4 bg-slate-950 border-2 border-emerald-500/50 shadow-lg shadow-emerald-500/10 hover:border-emerald-400 active:scale-[0.98] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-emerald-400/50"
-          >
-            {/* CRT Dot Matrix Pattern Overlay */}
-            <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:12px_12px] opacity-15 pointer-events-none rounded-2xl" />
-            
-            {/* Ambient Scanline Glow */}
-            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-emerald-500/[0.04] to-transparent pointer-events-none rounded-2xl" />
-
-            {/* Orbit Ring Visual Accent */}
-            <div className="absolute -right-6 -top-6 w-32 h-32 rounded-full border border-emerald-500/25 pointer-events-none">
-              <div className="absolute top-1 left-4 w-2 h-2 rounded-full bg-cyan-400 shadow-sm shadow-cyan-300" />
-            </div>
-
-            {/* Card Header: Title & Badges */}
-            <div className="relative z-10 flex items-start justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-600 flex items-center justify-center text-xl shadow-md shadow-emerald-500/20 text-slate-950">
-                  <Orbit className="w-5 h-5 text-slate-950 stroke-[2.5]" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-lg font-black font-mono text-white tracking-tight uppercase group-hover:text-emerald-300 transition-colors">
-                      ORBITDROP
-                    </h3>
-                    {/* <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold uppercase">
-                      LIVE
-                    </span> */}
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono">Gravity Slingshot</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Card Description */}
-            <p className="relative z-10 text-xs text-slate-300 mt-2.5 leading-relaxed font-sans">
-              Slingshot around stars and planets while launching your probes through outer space.
-            </p>
-
-            {/* Marquee Stats Grid */}
-            <div className="relative z-10 grid grid-cols-3 gap-2 my-3 text-center font-mono">
-              <div className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
-                <div className="text-[8px] text-slate-500 uppercase tracking-wider">EXPEDITION</div>
-                <div className="text-xs font-bold text-white">5 ROUNDS</div>
-              </div>
-              <div className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
-                <div className="text-[8px] text-slate-500 uppercase tracking-wider">HIGH SCORE</div>
-                <div className="text-xs font-bold text-emerald-400">{orbitdropStats?.highScore || 0} PTS</div>
-              </div>
-              <div className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
-                <div className="text-[8px] text-slate-500 uppercase tracking-wider">STREAK</div>
-                <div className="text-xs font-bold text-amber-400">🔥 {orbitdropStats?.currentStreak || 0}d</div>
-              </div>
-            </div>
-
-            {/* Full Card Action Strip */}
-            <div className="relative z-10 pt-2 border-t border-slate-800/80 flex items-center justify-between font-mono">
-              <span className="text-[10px] text-slate-400 font-semibold group-hover:text-emerald-400 transition-colors flex items-center gap-1">
-                <span>👉</span> TAP ANYWHERE TO DROP
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs uppercase group-hover:bg-emerald-300 group-hover:scale-105 transition-all shadow-md shadow-emerald-400/20 flex items-center gap-1">
-                <Play className="w-3 h-3 fill-current" />
-                <span>Play</span>
-              </span>
-            </div>
-          </a>
-        </section>
-
-        {/* LIVE PRODUCTION CABINETS: Flagship, Bearings & Ethnos */}
+        {/* LIVE PRODUCTION CABINETS */}
         <section className="mb-4 space-y-2">
           <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5 px-0.5">
             <span className="text-cyan-400 font-bold tracking-wider">// NOW AVAILABLE</span>

@@ -30,7 +30,7 @@ function buildFallbackRootHtml(meta, isHub = false) {
     .join('\n          ');
 
   const gameLinksHtml = publicGames
-    .map((g) => `<li><a href="${g.path}">${escapeHtml(g.shortTitle)} — ${escapeHtml(g.tagline)}</a>: ${escapeHtml(g.description)}</li>`)
+    .map((g) => `<li><a href="${g.path}">${escapeHtml(g.shortTitle)}: ${escapeHtml(g.tagline)}</a>: ${escapeHtml(g.description)}</li>`)
     .join('\n          ');
 
   return `<div id="root">

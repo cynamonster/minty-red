@@ -8,7 +8,7 @@ export const HUB_METADATA = {
   description:
     'Fast, free daily browser games built for instant play with no downloads. Play OrbitDrop, RELIC, Flagship, BEARINGS°, and Roots right in your browser.',
   instructions: [
-    'Pick any live game from the arcade below—no account or download required.',
+    'Pick any live game from the arcade above. No account or download required.',
     'Play the Daily Challenge to build your streak or jump into Endless/Infinite mode.',
     'Share your results or challenge friends with a direct seed link.',
   ],
@@ -43,7 +43,7 @@ export const GAME_METADATA = {
     instructions: [
       'Read the origin and destination cities for the current leg.',
       'Rotate the 360° compass dial to aim along the true spherical (great-circle) bearing from origin to target.',
-      'Lock your bearing before time runs out—closer angular accuracy earns higher points across 5 daily legs.',
+      'Lock your bearing before time runs out. Closer angular accuracy earns higher points across 5 daily legs.',
     ],
     image: 'https://minty.red/images/og/bearings.png',
     isPublic: true,
@@ -87,11 +87,11 @@ export const GAME_METADATA = {
     shortTitle: 'Roots',
     tagline: 'Name where last names come from',
     description:
-      'Trace 280+ global surnames back to their historic homelands, root languages, and meanings in Daily 5 Surnames or Endless Migration Streak.',
+      'Trace 500+ global surnames back to their historic homelands, root languages, and meanings in Daily 6 Surnames or Endless Migration Streak.',
     instructions: [
       'Examine the featured surname and its linguistic or historical clues.',
       'Select the region or country of origin on the map.',
-      'Build your Daily 5 score or test your knowledge in Endless Migration Streak.',
+      'Build your Daily 6 score or test your knowledge in Endless Migration Streak.',
     ],
     image: 'https://minty.red/images/og/roots.png',
     isPublic: true,

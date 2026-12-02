@@ -132,14 +132,14 @@ export function formatFlagshipShareText({
 
   const lines = [];
   if (mode === 'infinite') {
-    lines.push(`⚓ FLAGSHIP // Infinite Patrol — ${correctCount} Flags (${totalScore.toLocaleString()} pts)`);
+    lines.push(`⚓ FLAGSHIP // Infinite Patrol: ${correctCount} Flags (${totalScore.toLocaleString()} pts)`);
     lines.push(emojiBlocks);
     lines.push(`Rank: ${rating.title} • Time: ${totalTime.toFixed(1)}s`);
   } else {
     const header =
       mode === 'daily'
-        ? `⚓ FLAGSHIP #${voyageNumber} — ${correctCount}/${totalCount} (${totalScore.toLocaleString()} pts • ${totalTime.toFixed(1)}s)`
-        : `⚓ FLAGSHIP 1v1 — ${correctCount}/${totalCount} (${totalScore.toLocaleString()} pts • ${totalTime.toFixed(1)}s)`;
+        ? `⚓ FLAGSHIP #${voyageNumber}: ${correctCount}/${totalCount} (${totalScore.toLocaleString()} pts • ${totalTime.toFixed(1)}s)`
+        : `⚓ FLAGSHIP 1v1: ${correctCount}/${totalCount} (${totalScore.toLocaleString()} pts • ${totalTime.toFixed(1)}s)`;
     lines.push(header);
     lines.push(emojiBlocks);
     const metaParts = [`Rank: ${rating.title}`];

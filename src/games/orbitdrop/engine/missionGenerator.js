@@ -683,7 +683,7 @@ export function generateVerifiedMission({
     } else if (hasRepulsor) {
       candidate.brief = 'Use the orange Repulsor core to bounce your probe outward toward the portal.';
     } else if (hasStar) {
-      candidate.brief = 'Curve around the gravity well—graze the golden Data Star for +500 bonus points.';
+      candidate.brief = 'Curve around the gravity well and graze the golden Data Star for +500 bonus points.';
     } else {
       candidate.brief = 'Bend your orbital trajectory around the gravity wells into the portal beacon.';
     }

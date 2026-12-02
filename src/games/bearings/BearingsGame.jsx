@@ -1004,7 +1004,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
                 DAILY #{activePuzzleNumber} • GLOBAL NAVIGATION
               </div>
               <p className="text-xs text-slate-300 font-medium tracking-wide mt-1.5">
-                Aim the compass on a round Earth — beat the flat-map illusion
+                Aim the compass on a round Earth, and beat the flat-map illusion
               </p>
             </div>
 
@@ -1015,7 +1015,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
                 How To Navigate
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Spin the 360° compass from the origin city toward the destination along the shortest <strong className="text-slate-200">3D great-circle route</strong> — watch out for high-latitude <strong className="text-orange-300">Mercator Traps</strong> on Arc 5!
+                Spin the 360° compass from the origin city toward the destination along the shortest <strong className="text-slate-200">3D great-circle route</strong>. Watch out for high-latitude <strong className="text-orange-300">Mercator Traps</strong> on Arc 5!
               </p>
             </div>
 
@@ -1344,7 +1344,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
                   <span>
                     {mode === 'blitz'
                       ? blitzExpiredOnLock
-                        ? 'Time Expired — View Report'
+                        ? 'Time Expired: View Report'
                         : 'Next Corridor'
                       : currentIndex + 1 >= ROUNDS_PER_DAILY
                       ? 'View Calibration Report'

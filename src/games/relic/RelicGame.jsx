@@ -158,6 +158,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   const [timeLeft, setTimeLeft] = useState(TIMED_ROUND_SECONDS);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [inspectModalOpen, setInspectModalOpen] = useState(false);
+  const [artifactImgLoaded, setArtifactImgLoaded] = useState(false);
 
   // Modals & UI feedback
   const [showArchivePicker, setShowArchivePicker] = useState(false);
@@ -209,7 +210,16 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   // Compute today's Daily 5 IDs so MuseumGalleryHero strictly excludes them (zero spoilers)
   const todayDailyIds = useMemo(() => {
     if (!artifactsPool || artifactsPool.length === 0) return [];
-    return getDailyDeck(artifactsPool, todayKey).map((a) => a.id);
+    const dailyDeck = getDailyDeck(artifactsPool, todayKey);
+    // Preload Round 1 & 2 artifact images silently so gameplay opens without a blank frame
+    if (typeof window !== 'undefined') {
+      dailyDeck.slice(0, 2).forEach((art) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = resolveRelicImageUrl(art);
+      });
+    }
+    return dailyDeck.map((a) => a.id);
   }, [artifactsPool, todayKey]);
 
   const activeRelic = deck[currentIndex] || null;
@@ -217,6 +227,26 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   userPinRef.current = userPin;
   selectedYearRef.current = selectedYear;
   isLockedRef.current = isLocked;
+
+  useEffect(() => {
+    setArtifactImgLoaded(false);
+  }, [activeRelic?.id]);
+
+  // Close RELIC modals with Escape key
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (inspectModalOpen) {
+        setInspectModalOpen(false);
+      } else if (showArchivePicker) {
+        setShowArchivePicker(false);
+      } else if (showCodexModal) {
+        setShowCodexModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectModalOpen, showArchivePicker, showCodexModal]);
 
   const isPlaying = ['daily', 'archive', 'blitz', 'challenge'].includes(mode);
   const savedTodayRecord = loadSavedDailyRecord(todayKey);
@@ -756,7 +786,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
     }
 
     const lines = [
-      `🏛️ ${headerLabel} — ${totalScore.toLocaleString()} / ${MAX_GAME_SCORE.toLocaleString()}`,
+      `🏛️ ${headerLabel}: ${totalScore.toLocaleString()} / ${MAX_GAME_SCORE.toLocaleString()}`,
       dualAxisRows,
       badges.join(' • '),
       `Play 👉 ${url}`,
@@ -1033,7 +1063,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                 <strong className="text-[#f5f0e6]">RELIC</strong> is a free daily archaeology and ancient history guessing game featuring {totalArtifactsCount} real public-domain museum artifacts spanning 3000 BCE to 1900 CE across every major world civilization.
               </p>
               <p>
-                Each daily puzzle presents 5 curated treasures from distinct world regions with observable physical lab notes—classification, dimensions, and material—without giving away the culture or country. Drop a pin on the interactive atlas, dial in the creation year on the chronological scrubber, and earn up to 5,000 points per artifact (including a +1,000 Master Appraisal Bonus for nailing both place and era).
+                Each daily puzzle presents 5 curated treasures from distinct world regions with observable physical lab notes (classification, dimensions, and material) without giving away the culture or country. Drop a pin on the interactive atlas, dial in the creation year on the chronological scrubber, and earn up to 5,000 points per artifact (including a +1,000 Master Appraisal Bonus for nailing both place and era).
               </p>
               <p>
                 Play the untimed <strong className="text-[#f5f0e6]">Daily Puzzle</strong> to build your streak and catalog all {totalArtifactsCount} artifacts into your <strong className="text-[#f5f0e6]">Museum Codex</strong>, test your speed in 45-second <strong className="text-[#f5f0e6]">Timed Appraisal</strong>, or challenge friends to beat your score on the exact same 5 artifacts.
@@ -1102,7 +1132,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
             >
               {beatChallenger
                 ? `🏆 You beat the challenger (${challengeData.challengerScore.toLocaleString()} pts)!`
-                : `⚔️ Challenger scored ${challengeData.challengerScore.toLocaleString()} pts — close call!`}
+                : `⚔️ Challenger scored ${challengeData.challengerScore.toLocaleString()} pts. Close call!`}
             </div>
           )}
 
@@ -1335,17 +1365,26 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
           >
             <div className="absolute inset-0 bg-gradient-to-t from-[#0c0b0a]/85 via-transparent to-[#0c0b0a]/35 pointer-events-none z-10" />
 
+            {!artifactImgLoaded && (
+              <div className="absolute inset-0 flex items-center justify-center bg-[#12100d] z-0">
+                <div className="w-7 h-7 rounded-full border-2 border-[#d4af37]/30 border-t-[#d4af37] animate-spin" />
+              </div>
+            )}
+
             <img
               src={resolveRelicImageUrl(activeRelic)}
               alt={isLocked ? activeRelic.name : `Unidentified ${activeRelic.objectType}`}
-              className="w-full h-full object-contain bg-[#080706] group-hover:scale-105 transition-transform duration-300"
+              onLoad={() => setArtifactImgLoaded(true)}
+              className={`w-full h-full object-contain bg-[#080706] group-hover:scale-105 transition-all duration-300 ${
+                artifactImgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
               loading="eager"
               referrerPolicy="no-referrer"
             />
 
             {/* Top Overlay: Artifact Plate Tag (pre-lock) or Culture (post-lock) + Zoom */}
-            <div className="absolute top-2 left-2 right-2 flex items-center justify-between z-20 pointer-events-none">
-              <span className="px-2 py-0.5 rounded bg-[#0c0b0a]/88 border border-[#d4af37]/45 text-[9px] font-mono font-bold text-[#e5c470] uppercase tracking-wider backdrop-blur truncate max-w-[70%]">
+            <div className="absolute top-2 left-2 right-2 flex items-start justify-between gap-2 z-20 pointer-events-none">
+              <span className="px-2 py-0.5 rounded bg-[#0c0b0a]/88 border border-[#d4af37]/45 text-[9px] font-mono font-bold text-[#e5c470] uppercase tracking-wider backdrop-blur max-w-[72%] leading-tight line-clamp-2 text-left">
                 {isLocked ? activeRelic.culture : `ARTIFACT ${romanNum} • ${activeRelic.objectType}`}
               </span>
 
@@ -1437,7 +1476,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
 
                 {roundResult.timeExpired && (
                   <div className="mb-1.5 text-[10px] font-mono text-rose-400 font-bold">
-                    ⏱ Time expired — 50% score penalty applied
+                    ⏱ Time expired (50% score penalty applied)
                   </div>
                 )}
 

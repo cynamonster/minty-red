@@ -53,7 +53,7 @@ import {
   X,
 } from 'lucide-react';
 
-const DAILY_ROUNDS = 7;
+const DAILY_ROUNDS = 6;
 const MAX_DAILY_SCORE = DAILY_ROUNDS * 5000;
 const ENDLESS_HEARTS_MAX = 3;
 const ENDLESS_HEART_THRESHOLD_KM = 2000;
@@ -584,7 +584,7 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
                 </div>
                 <div>
                   <div className="text-base font-extrabold text-[#f8f5ee] flex items-center gap-2">
-                    Daily 5 Surnames
+                    Daily 6 Surnames
                     {stats.todayCompleted && (
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#e76f51]/20 text-[#f4a261] font-bold uppercase">
                         View Results

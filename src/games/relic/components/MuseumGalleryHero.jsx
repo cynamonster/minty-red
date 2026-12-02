@@ -42,15 +42,18 @@ export function MuseumGalleryHero({
   }, [artifacts, excludeIds]);
 
   const [activeIdx, setActiveIdx] = useState(0);
+  const [loadedIds, setLoadedIds] = useState({});
 
   // Preload hero plates and gently crossfade every 4.8s
   useEffect(() => {
-    if (plates.length <= 1) return;
+    if (plates.length === 0) return;
     plates.forEach((p) => {
       const img = new Image();
       img.decoding = 'async';
+      img.onload = () => setLoadedIds((prev) => ({ ...prev, [p.id]: true }));
       img.src = resolveRelicImageUrl(p);
     });
+    if (plates.length <= 1) return;
     const timer = setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % plates.length);
     }, 4800);
@@ -75,20 +78,23 @@ export function MuseumGalleryHero({
         <div className="absolute inset-[6px] rounded-[11px] border border-[#d4af37]/25 pointer-events-none z-20" />
 
         {/* Crossfading Museum Plates */}
-        {plates.length > 0 ? (
+        {plates.length > 0 && loadedIds[plates[activeIdx]?.id] ? (
           plates.map((plate, idx) => (
             <img
               key={plate.id}
               src={resolveRelicImageUrl(plate)}
               alt="Curated museum treasure"
               referrerPolicy="no-referrer"
+              onLoad={() => setLoadedIds((prev) => ({ ...prev, [plate.id]: true }))}
               className={`absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)] object-contain bg-[#080706] transition-opacity duration-1000 ease-in-out ${
                 idx === activeIdx ? 'opacity-95 z-10' : 'opacity-0 z-0'
               }`}
             />
           ))
         ) : (
-          <div className="absolute inset-[6px] bg-[#100e0c] animate-pulse" />
+          <div className="absolute inset-[6px] rounded-[10px] bg-gradient-to-br from-[#16130f] via-[#1d1912] to-[#110f0c] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full border-2 border-[#d4af37]/30 border-t-[#d4af37] animate-spin" />
+          </div>
         )}
 
         {/* Soft Bottom Vignette + Static Archival Caption Bar */}

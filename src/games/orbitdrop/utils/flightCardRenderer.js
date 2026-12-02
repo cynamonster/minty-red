@@ -293,7 +293,7 @@ export async function shareOrDownloadFlightCard(options, filename = 'orbitdrop-f
       try {
         await navigator.share({
           title: `OrbitDrop ${options.puzzleLabel || ''} Flight Log`,
-          text: `🪐 OrbitDrop ${options.puzzleLabel || ''} — ${options.score?.toLocaleString()} pts (${options.totalProbesUsed} probes) ⚡ minty.red/orbitdrop`,
+          text: `🪐 OrbitDrop ${options.puzzleLabel || ''}: ${options.score?.toLocaleString()} pts (${options.totalProbesUsed} probes) ⚡ minty.red/orbitdrop`,
           files: [file],
         });
         return { method: 'native-image', success: true };

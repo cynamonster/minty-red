@@ -501,7 +501,7 @@ export function FlagshipGame({
         setStrikes((prev) => Math.max(0, prev - 1));
         interstitialSchedulerRef.current.lastRewardedAt = Date.now();
         trackMonetizationEvent('flagship_hull_repaired', { source: 'rewarded_ad', score: totalScore });
-        showToast('Hull repaired! 1 foul cleared — patrol continues.');
+        showToast('Hull repaired! 1 foul cleared. Patrol continues.');
 
         // Immediately advance to next vessel
         const nextIdx = currentIndex + 1;
@@ -520,7 +520,7 @@ export function FlagshipGame({
         setCurrentIndex(nextIdx);
       },
       onUnavailable: () => {
-        showToast('Ad unavailable right now — sealing dispatch.');
+        showToast('Ad unavailable right now. Sealing dispatch.');
       },
     });
   }, [isPassHolder, isStandalone, totalScore, currentIndex, questions.length, showToast]);
@@ -928,7 +928,7 @@ export function FlagshipGame({
                   {Number(challengeData.challengerScore || 0).toLocaleString()} pts
                 </span>{' '}
                 in <span className="font-bold text-amber-300">{challengeData.challengerTime}s</span>.
-                Same 5 flags — ready to beat them?
+                Same 5 flags. Ready to beat them?
               </p>
               <button
                 type="button"

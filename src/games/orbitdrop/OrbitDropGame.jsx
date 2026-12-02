@@ -197,6 +197,17 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
     };
   });
   const [showSettings, setShowSettings] = useState(false);
+
+  useEffect(() => {
+    if (!showSettings) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowSettings(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showSettings]);
   const [unlockToast, setUnlockToast] = useState(null);
   const unlockToastTimerRef = useRef(null);
 
@@ -587,7 +598,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       telemetryScanActiveRef.current = true;
       soundEngine.playOrbitBonus();
       setStatusBanner({
-        text: 'Telemetry Scan active — 2.5× arc preview on next shot',
+        text: 'Telemetry Scan active: 2.5× arc preview on next shot',
         type: 'info',
       });
       trackMonetizationEvent('telemetry_scan_used', { mode: modeRef.current, source });
@@ -1713,7 +1724,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
       clearTimeout(resetTimerRef.current);
       resetProbeToLauncher();
       setStatusBanner({
-        text: `Probe #${missionAttemptsRef.current} recalled — adjust & relaunch`,
+        text: `Probe #${missionAttemptsRef.current} recalled. Adjust & relaunch.`,
         type: 'info',
       });
     } else {
@@ -2984,7 +2995,7 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Stuck on a tricky gravity curve? <strong className="text-amber-300">Telemetry Scan</strong> projects a glowing golden <strong className="text-white">2.5× extended trajectory arc</strong> while you aim your next shot—letting you read deep multi-planet bends before launching.
+              Stuck on a tricky gravity curve? <strong className="text-amber-300">Telemetry Scan</strong> projects a glowing golden <strong className="text-white">2.5× extended trajectory arc</strong> while you aim your next shot, letting you read deep multi-planet bends before launching.
             </p>
 
             <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1.5 text-[11px] text-slate-300">

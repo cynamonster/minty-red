@@ -71,9 +71,15 @@ function resolveRoute() {
 
   // 4. Clean path routing (minty.red/[game])
   if (pathname) {
+    if (pathname === 'vantage' && !availableGames.includes('vantage')) {
+      return 'coming_soon:vantage';
+    }
     if (ALL_GAMES.includes(pathname)) {
       if (availableGames.includes(pathname)) {
         return pathname;
+      }
+      if (pathname === 'metro') {
+        return 'coming_soon:metro';
       }
       // If in dev lab but viewed on production, redirect to /orbitdrop
       const cleanParams = new URLSearchParams(window.location.search);
@@ -301,6 +307,33 @@ export function App() {
           challengeCode={challengeCode}
         />
       )}
+
+      {/* 10. Coming Soon Routes (e.g. /metro, /vantage on production) */}
+      {typeof activeGame === 'string' && activeGame.startsWith('coming_soon:') && (() => {
+        const comingSlug = activeGame.replace('coming_soon:', '');
+        const isMetro = comingSlug === 'metro';
+        const title = isMetro ? 'METRO: Transit Topology' : 'VANTAGE';
+        const subtitle = isMetro
+          ? 'Spot cities by their stripped-down neon subway maps.'
+          : 'Tactical Earth Observation Telemetry from Landsat imagery.';
+        return (
+          <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#07090e] text-slate-100 p-6 text-center">
+            <div className="w-full max-w-sm rounded-2xl bg-slate-950 border border-slate-800 p-6 space-y-4 shadow-2xl">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider">
+                Coming Soon
+              </div>
+              <h1 className="text-xl font-black text-white tracking-tight uppercase">{title}</h1>
+              <p className="text-xs text-slate-400 leading-relaxed">{subtitle}</p>
+              <button
+                onClick={() => handleSelectGame('hub')}
+                className="w-full py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs uppercase tracking-wider transition-all active:scale-[0.98]"
+              >
+                Back to Minty.red Arcade
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Universal In-Game Review Drawer (Active only in dev/studio review mode, never on production) */}
       {['roots', 'ethnos', 'flagship', 'flaghex', 'orbitdrop', 'bearings', 'bearinglock', 'metro', 'relic'].includes(activeGame) && isReviewAllowedEnvironment() && isReviewMode && (

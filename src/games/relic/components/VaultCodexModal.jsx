@@ -425,7 +425,7 @@ export function VaultCodexModal({
               )}
               {filteredList.length > 120 && (
                 <p className="text-center text-[10px] font-mono text-[#78716c] mt-3 pb-2">
-                  Showing first 120 of {filteredList.length} — filter by region to browse all.
+                  Showing first 120 of {filteredList.length}. Filter by region to browse all.
                 </p>
               )}
             </div>
