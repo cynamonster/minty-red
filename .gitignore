@@ -30,3 +30,9 @@ Thumbs.db
 # R.E.L.I.C. R2 asset staging & visual QA output
 .relic-assets-staging/
 scripts/relic-qa-gallery.html
+
+# itch.io standalone build outputs & archives
+build-itch-*/
+dist-itch-*/
+*-itch-io.zip
+
