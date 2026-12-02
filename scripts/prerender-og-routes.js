@@ -1,6 +1,8 @@
-// Prerenders static HTML route index files with tailored Open Graph and Twitter card tags.
+// Prerenders static HTML route index files with tailored Open Graph, Twitter cards,
+// canonical links, and crawlable semantic fallback content inside #root.
 import fs from 'fs';
 import path from 'path';
+import { HUB_METADATA, GAME_METADATA } from '../src/shared/data/gameMetadata.js';
 
 const distDir = path.resolve('dist');
 const templatePath = path.join(distDir, 'index.html');
@@ -12,125 +14,138 @@ if (!fs.existsSync(templatePath)) {
 
 const template = fs.readFileSync(templatePath, 'utf8');
 
-const games = [
-  {
-    slug: 'orbitdrop',
-    title: 'OrbitDrop | 2D Keplerian Gravity Slingshot',
-    description: 'Slingshot your space probes around the gravity of planets and steer them into the goal portal.',
-    image: 'https://minty.red/images/og/orbitdrop.png',
-  },
-  // Pulled from production while undergoing structural revision
-  // {
-  //   slug: 'ethnos',
-  //   title: 'Ethnos | Micro Ethnoguesser & World Faces',
-  //   description: 'Look at real composite portraits of people from across the globe and pinpoint their home regions on the world map.',
-  //   image: 'https://minty.red/images/og/ethnos.png',
-  // },
-  {
-    slug: 'bearings',
-    title: 'BEARINGS° | Daily Global Compass Puzzle',
-    description: 'Aim a 360° compass between world cities and beat the flat-map Mercator illusion. Free 5-arc daily geography puzzle.',
-    image: 'https://minty.red/images/og/bearings.png',
-  },
-  {
-    slug: 'bearinglock',
-    title: 'BEARINGS° | Daily Global Compass Puzzle',
-    description: 'Aim a 360° compass between world cities and beat the flat-map Mercator illusion. Free 5-arc daily geography puzzle.',
-    image: 'https://minty.red/images/og/bearings.png',
-  },
-  {
-    slug: 'relic',
-    title: 'RELIC | Daily Archaeology Puzzle',
-    description: 'Examine 5 curated museum artifacts each day across 3000 BCE – 1900 CE. Pinpoint their origin on the atlas and dial in their creation era.',
-    image: 'https://minty.red/images/og/relic.png',
-  },
-  {
-    slug: 'metro',
-    title: 'Metro | Subway Map Reflex',
-    description: 'Identify cities by their subway systems.',
-    image: 'https://minty.red/images/og/metro.png',
-  },
-  {
-    slug: 'roots',
-    title: 'Roots | Surnames & Language Origins',
-    description: 'Trace last names back to their original languages, countries, and historical meanings.',
-    image: 'https://minty.red/images/og/roots.png',
-  },
-  {
-    slug: 'flagship',
-    title: 'Flagship | Flag Recognition',
-    description: 'Test your vexillology by matching national flags to their color distributions before time runs out.',
-    image: 'https://minty.red/images/og/flagship.png',
-  },
-];
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
-console.log('Generating prerendered static HTML routes for social crawlers...');
+const publicGames = Object.values(GAME_METADATA).filter((g) => g.isPublic);
 
-for (const game of games) {
-  const gameUrl = `https://minty.red/${game.slug}`;
-  let html = template;
+function buildFallbackRootHtml(meta, isHub = false) {
+  const instructionsHtml = (meta.instructions || [])
+    .map((step) => `<li>${escapeHtml(step)}</li>`)
+    .join('\n          ');
 
-  // Replace Title
-  html = html.replace(/<title>.*?<\/title>/i, `<title>${game.title} | Minty.red</title>`);
+  const gameLinksHtml = publicGames
+    .map((g) => `<li><a href="${g.path}">${escapeHtml(g.shortTitle)} — ${escapeHtml(g.tagline)}</a>: ${escapeHtml(g.description)}</li>`)
+    .join('\n          ');
 
-  // Replace meta description
+  return `<div id="root">
+      <main style="max-width:680px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;background:#07090e;">
+        <header style="margin-bottom:20px;">
+          <a href="/" style="color:#38bdf8;font-weight:700;text-decoration:none;">Minty.red Arcade</a>
+        </header>
+        <h1 style="font-size:1.75rem;color:#ffffff;margin:0 0 8px;">${escapeHtml(isHub ? HUB_METADATA.shortTitle : meta.title)}</h1>
+        <p style="color:#94a3b8;line-height:1.6;margin:0 0 16px;">${escapeHtml(meta.description)}</p>
+        <section style="margin-bottom:20px;">
+          <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">How to Play</h2>
+          <ol style="padding-left:20px;color:#cbd5e1;line-height:1.6;">
+          ${instructionsHtml}
+          </ol>
+        </section>
+        <section style="margin-bottom:20px;">
+          <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">${isHub ? 'Available Games' : 'More Games on Minty.red'}</h2>
+          <ul style="padding-left:20px;color:#cbd5e1;line-height:1.7;">
+          ${gameLinksHtml}
+          </ul>
+        </section>
+        <footer style="border-top:1px solid #1e293b;padding-top:14px;font-size:0.875rem;color:#64748b;">
+          <a href="/" style="color:#38bdf8;margin-right:12px;">Arcade Hub</a>
+          <a href="/privacy.html" style="color:#94a3b8;margin-right:12px;">Privacy Policy</a>
+          <a href="/terms.html" style="color:#94a3b8;">Terms of Service</a>
+        </footer>
+      </main>
+    </div>`;
+}
+
+function applyRouteMeta(baseHtml, { url, pageTitle, description, image, fallbackHtml }) {
+  let html = baseHtml;
+
+  html = html.replace(/<title>.*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`);
   html = html.replace(
     /<meta name="description" content=".*?" \/>/i,
-    `<meta name="description" content="${game.description}" />`
+    `<meta name="description" content="${escapeHtml(description)}" />`
   );
-
-  // Replace or inject Open Graph tags
   html = html.replace(
     /<meta property="og:url" content=".*?" \/>/i,
-    `<meta property="og:url" content="${gameUrl}" />`
+    `<meta property="og:url" content="${escapeHtml(url)}" />`
   );
   html = html.replace(
     /<meta property="og:title" content=".*?" \/>/i,
-    `<meta property="og:title" content="${game.title}" />`
+    `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`
   );
   html = html.replace(
     /<meta property="og:description" content=".*?" \/>/i,
-    `<meta property="og:description" content="${game.description}" />`
+    `<meta property="og:description" content="${escapeHtml(description)}" />`
   );
-
-  const ogImageBlock = `<meta property="og:image" content="${game.image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />`;
-  if (/<meta property="og:image" content=".*?" \/>/i.test(html)) {
-    html = html.replace(/<meta property="og:image" content=".*?" \/>/i, `<meta property="og:image" content="${game.image}" />`);
-  } else {
-    html = html.replace(
-      /(<meta property="og:description" content=".*?" \/>)/i,
-      `$1\n    ${ogImageBlock}`
-    );
-  }
-
-  // Replace or inject Twitter card tags
+  html = html.replace(
+    /<meta property="og:image" content=".*?" \/>/i,
+    `<meta property="og:image" content="${escapeHtml(image)}" />`
+  );
   html = html.replace(
     /<meta name="twitter:title" content=".*?" \/>/i,
-    `<meta name="twitter:title" content="${game.title}" />`
+    `<meta name="twitter:title" content="${escapeHtml(pageTitle)}" />`
   );
   html = html.replace(
     /<meta name="twitter:description" content=".*?" \/>/i,
-    `<meta name="twitter:description" content="${game.description}" />`
+    `<meta name="twitter:description" content="${escapeHtml(description)}" />`
+  );
+  html = html.replace(
+    /<meta name="twitter:image" content=".*?" \/>/i,
+    `<meta name="twitter:image" content="${escapeHtml(image)}" />`
   );
 
-  const twitterCardBlock = `<meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="${game.title}" />\n    <meta name="twitter:description" content="${game.description}" />\n    <meta name="twitter:image" content="${game.image}" />`;
-  if (/<meta name="twitter:image" content=".*?" \/>/i.test(html)) {
-    html = html.replace(/<meta name="twitter:image" content=".*?" \/>/i, `<meta name="twitter:image" content="${game.image}" />`);
-  } else {
-    html = html.replace(
-      /<meta name="twitter:card" content=".*?" \/>/i,
-      twitterCardBlock
-    );
-  }
+  // Inject canonical link before </head>
+  html = html.replace(
+    /<\/head>/i,
+    `  <link rel="canonical" href="${escapeHtml(url)}" />\n  </head>`
+  );
 
-  // Create route directory dist/[slug]
+  // Inject crawlable semantic fallback content into #root (replaced by React on mount)
+  html = html.replace(/<div id="root"><\/div>/i, fallbackHtml);
+
+  return html;
+}
+
+console.log('Generating prerendered static HTML routes for crawlers...');
+
+// 1. Update root dist/index.html with canonical + crawlable hub fallback
+const hubHtml = applyRouteMeta(template, {
+  url: 'https://minty.red/',
+  pageTitle: HUB_METADATA.title,
+  description: HUB_METADATA.description,
+  image: HUB_METADATA.image,
+  fallbackHtml: buildFallbackRootHtml(HUB_METADATA, true),
+});
+fs.writeFileSync(templatePath, hubHtml, 'utf8');
+console.log('✓ Updated dist/index.html with canonical & hub fallback');
+
+// 2. Prerender each game route (plus legacy bearinglock alias)
+const routesToPrerender = [
+  ...Object.values(GAME_METADATA).filter((g) => g.slug !== 'ethnos'),
+  { ...GAME_METADATA.bearings, slug: 'bearinglock', path: '/bearinglock' },
+];
+
+for (const game of routesToPrerender) {
+  const gameUrl = `https://minty.red/${game.slug}`;
+  const html = applyRouteMeta(template, {
+    url: gameUrl,
+    pageTitle: `${game.title} | Minty.red`,
+    description: game.description,
+    image: game.image,
+    fallbackHtml: buildFallbackRootHtml(game, false),
+  });
+
   const targetDir = path.join(distDir, game.slug);
   fs.mkdirSync(targetDir, { recursive: true });
   fs.writeFileSync(path.join(targetDir, 'index.html'), html, 'utf8');
   console.log(`✓ Generated dist/${game.slug}/index.html`);
 }
 
-// Also ensure dist/images/og has the latest images
+// 3. Ensure dist/images/og has the latest images
 const distOgDir = path.join(distDir, 'images', 'og');
 fs.mkdirSync(distOgDir, { recursive: true });
 const publicOgDir = path.resolve('public', 'images', 'og');

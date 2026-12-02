@@ -18,6 +18,7 @@ const EthnosGame = lazy(() =>
 import { ArcadePassProvider } from './shared/context/ArcadePassContext';
 import { ArcadePassModal } from './shared/components/ArcadePassModal';
 import { ALL_GAMES, getAvailableGames, isDevSite, isReviewAllowedEnvironment, normalizeGameSlug } from './shared/utils/environment';
+import { getRouteMetadata } from './shared/data/gameMetadata';
 import { initAnalytics, trackPageView, trackGameView } from './shared/analytics/analyticsService';
 
 function resolveRoute() {
@@ -170,8 +171,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+
+    const meta = getRouteMetadata(activeGame);
     const path = activeGame === 'hub' ? '/' : `/${activeGame}`;
-    const title = activeGame === 'hub' ? 'Minty.red | Arcade Hub' : activeGame === 'dash' ? 'Minty.red | Studio' : getGameTitle(activeGame);
+    const title = activeGame === 'dash' ? 'Minty.red | Studio' : meta.title;
+
+    if (typeof document !== 'undefined') {
+      document.title = activeGame === 'hub' || activeGame === 'dash' ? title : `${meta.title} | Minty.red`;
+      const descEl = document.querySelector('meta[name="description"]');
+      if (descEl && meta.description) {
+        descEl.setAttribute('content', meta.description);
+      }
+    }
+
     trackPageView(path, title);
     if (activeGame !== 'hub' && activeGame !== 'dash') {
       trackGameView(activeGame, 'navigation');

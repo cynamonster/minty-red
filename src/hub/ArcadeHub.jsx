@@ -21,6 +21,7 @@ import {
 import { soundEngine } from '../shared/audio/soundEngine';
 import { getGameStats } from '../shared/storage/playerStorage';
 import { isDevSite } from '../shared/utils/environment';
+import { HUB_METADATA } from '../shared/data/gameMetadata';
 import { useArcadePass } from '../shared/context/ArcadePassContext';
 
 export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
@@ -154,6 +155,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (ethnosStats?.currentStreak || 0) +
       (bearingsStats?.currentStreak || 0)
     : (relicStats?.currentStreak || 0) +
+      (rootsStats?.currentStreak || 0) +
       (orbitdropStats?.currentStreak || 0) +
       (bearingsStats?.currentStreak || 0) +
       (flagshipStats?.currentStreak || 0);
@@ -167,6 +169,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       (ethnosStats?.gamesPlayed || 0) +
       (bearingsStats?.gamesPlayed || 0)
     : (relicStats?.gamesPlayed || 0) +
+      (rootsStats?.gamesPlayed || 0) +
       (orbitdropStats?.gamesPlayed || 0) +
       (bearingsStats?.gamesPlayed || 0) +
       (flagshipStats?.gamesPlayed || 0);
@@ -224,15 +227,15 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
             <span>NO DOWNLOADS // INSTANT PLAY</span>
           </div>
 
-          <h2 className="text-2xl font-black text-white tracking-tight uppercase leading-none font-sans">
+          <h1 className="text-2xl font-black text-white tracking-tight uppercase leading-none font-sans">
             BITE-SIZED GAMES <br />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400">
               FULL-SIZED FUN
             </span>
-          </h2>
+          </h1>
 
           <p className="text-xs text-slate-400 leading-relaxed font-sans pt-0.5">
-            Daily mobile games built for boredom and bragging rights. 
+            {HUB_METADATA.description}
           </p>
         </section>
 
@@ -272,21 +275,16 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
             {/* <span className="text-slate-500">FREE PLAY ACTIVE</span> */}
           </div>
 
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              soundEngine.playTap();
-              onSelectGame('orbitdrop');
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+          <a
+            href="/orbitdrop"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 soundEngine.playTap();
                 onSelectGame('orbitdrop');
               }
             }}
-            className="group cursor-pointer rounded-2xl p-4 bg-slate-950 border-2 border-emerald-500/50 shadow-lg shadow-emerald-500/10 hover:border-emerald-400 active:scale-[0.98] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-emerald-400/50"
+            className="block group cursor-pointer rounded-2xl p-4 bg-slate-950 border-2 border-emerald-500/50 shadow-lg shadow-emerald-500/10 hover:border-emerald-400 active:scale-[0.98] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-emerald-400/50"
           >
             {/* CRT Dot Matrix Pattern Overlay */}
             <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:12px_12px] opacity-15 pointer-events-none rounded-2xl" />
@@ -350,7 +348,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
                 <span>Play</span>
               </span>
             </div>
-          </div>
+          </a>
         </section>
 
         {/* LIVE PRODUCTION CABINETS: Flagship, Bearings & Ethnos */}
@@ -363,22 +361,17 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
           {liveProductionGames.map((g) => {
             const Icon = g.icon;
             return (
-              <div
+              <a
                 key={g.slug}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  soundEngine.playTap();
-                  onSelectGame(g.slug);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                href={`/${g.slug}`}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                     e.preventDefault();
                     soundEngine.playTap();
                     onSelectGame(g.slug);
                   }
                 }}
-                className="group cursor-pointer rounded-2xl p-3 bg-slate-950 border border-slate-800/90 hover:border-cyan-500/50 shadow-md shadow-cyan-500/5 active:scale-[0.99] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-cyan-400/40"
+                className="block group cursor-pointer rounded-2xl p-3 bg-slate-950 border border-slate-800/90 hover:border-cyan-500/50 shadow-md shadow-cyan-500/5 active:scale-[0.99] transition-all relative overflow-hidden select-none outline-none focus:ring-2 focus:ring-cyan-400/40"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
@@ -387,9 +380,9 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5 font-mono">
-                        <h3 className="text-sm font-black text-white tracking-tight uppercase group-hover:text-cyan-300 transition-colors">
+                        <h2 className="text-sm font-black text-white tracking-tight uppercase group-hover:text-cyan-300 transition-colors">
                           {g.title}
-                        </h3>
+                        </h2>
                         <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded border font-bold uppercase ${g.badgeColor}`}>
                           {g.badge}
                         </span>
@@ -404,11 +397,15 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
                   </span>
                 </div>
 
+                <p className="mt-2 text-[11px] text-slate-400 font-sans leading-relaxed">
+                  {g.description}
+                </p>
+
                 <div className="mt-2 pt-1.5 border-t border-slate-900 flex items-center justify-between text-[9px] font-mono text-slate-500">
                   <span>HIGH SCORE: <strong className="text-slate-300">{g.stats?.highScore || 0} PTS</strong></span>
                   <span>STREAK: <strong className="text-amber-400">🔥 {g.stats?.currentStreak || 0}d</strong></span>
                 </div>
-              </div>
+              </a>
             );
           })}
         </section>
@@ -469,6 +466,18 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               </div>
             );
           })}
+        </section>
+
+        {/* Hub Instructions / How It Works */}
+        <section className="mb-4 rounded-2xl p-3.5 bg-slate-950/70 border border-slate-800/80">
+          <h2 className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 mb-2">
+            // HOW TO PLAY
+          </h2>
+          <ol className="space-y-1.5 text-[11px] text-slate-400 font-sans leading-relaxed list-decimal list-inside">
+            {HUB_METADATA.instructions.map((step, idx) => (
+              <li key={idx}>{step}</li>
+            ))}
+          </ol>
         </section>
 
         {/* Global Footer Stats & Policy Links (AdSense-ready, seamless Pass link) */}

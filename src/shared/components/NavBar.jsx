@@ -28,10 +28,14 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
       }`}
     >
       <div className="flex items-center gap-2.5">
-        <button
-          onClick={() => {
-            soundEngine.playTap();
-            onHome();
+        <a
+          href="/"
+          onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              soundEngine.playTap();
+              onHome();
+            }
           }}
           className={`p-1.5 rounded-lg border transition-colors ${
             isObsidian
@@ -41,9 +45,10 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
               : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-sky-400 hover:border-sky-500/50'
           }`}
           title="Back to Minty.red Arcade"
+          aria-label="Back to Minty.red Arcade"
         >
           <Home className="w-4 h-4" />
-        </button>
+        </a>
         <div>
           {title && (
             <h1

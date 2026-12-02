@@ -34,6 +34,7 @@ import { NavBar } from '../../shared/components/NavBar';
 import { ConfettiCanvas } from '../../shared/components/ConfettiCanvas';
 import { AdBanner } from '../../shared/components/AdBanner';
 import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { GameInfoFooter } from '../../shared/components/GameInfoFooter';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
   getDailySeed,
@@ -2772,6 +2773,14 @@ export function OrbitDropGame({ onHome, onSelectGame, challengeCode, isStandalon
               <NextGameDrawer currentGameSlug="orbitdrop" onSelectGame={onSelectGame} />
             )}
           </div>
+        )}
+
+        {!isStandalone && !isItchHost && (
+          <GameInfoFooter
+            gameSlug="orbitdrop"
+            onHome={onHome}
+            onSelectGame={onSelectGame}
+          />
         )}
       </div>
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { NavBar } from './NavBar';
 import { ConfettiCanvas } from './ConfettiCanvas';
 import { AdBanner } from './AdBanner';
+import { GameInfoFooter } from './GameInfoFooter';
 
 /**
  * GameContainer
@@ -57,6 +58,12 @@ export function GameContainer({
       {/* Standardized Centered Viewbox */}
       <div className={`w-full max-w-md mx-auto px-4 py-2 flex flex-col flex-1 pb-10 ${viewboxClassName}`}>
         {children}
+        <GameInfoFooter
+          gameSlug={desktopRailGame}
+          title={title}
+          theme={theme}
+          onHome={onHome}
+        />
       </div>
     </div>
   );

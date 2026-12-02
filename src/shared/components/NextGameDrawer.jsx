@@ -87,12 +87,16 @@ export function NextGameDrawer({ currentGameSlug, onSelectGame }) {
         {suggestions.map((game) => {
           const Icon = game.icon;
           return (
-            <button
+            <a
               key={game.slug}
-              onClick={() => {
-                soundEngine.playTap();
-                trackNextGameClick(currentGameSlug, game.slug);
-                onSelectGame(game.slug);
+              href={`/${game.slug}`}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  soundEngine.playTap();
+                  trackNextGameClick(currentGameSlug, game.slug);
+                  onSelectGame(game.slug);
+                }
               }}
               className={`w-full p-2.5 rounded-xl bg-gradient-to-r ${game.accent} border flex items-center justify-between hover:scale-[1.01] active:scale-[0.99] transition-all text-left`}
             >
@@ -111,7 +115,7 @@ export function NextGameDrawer({ currentGameSlug, onSelectGame }) {
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-400" />
-            </button>
+            </a>
           );
         })}
       </div>
