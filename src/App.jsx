@@ -17,7 +17,7 @@ const EthnosGame = lazy(() =>
 );
 import { ArcadePassProvider } from './shared/context/ArcadePassContext';
 import { ArcadePassModal } from './shared/components/ArcadePassModal';
-import { ALL_GAMES, getAvailableGames, isDevSite, normalizeGameSlug } from './shared/utils/environment';
+import { ALL_GAMES, getAvailableGames, isDevSite, isReviewAllowedEnvironment, normalizeGameSlug } from './shared/utils/environment';
 import { initAnalytics, trackPageView, trackGameView } from './shared/analytics/analyticsService';
 
 function resolveRoute() {
@@ -102,8 +102,9 @@ export function App() {
     return params.get('c');
   });
 
-  // Track if game was launched with director review enabled
+  // Track if game was launched with director review enabled (never on production)
   const [isReviewMode, setIsReviewMode] = useState(() => {
+    if (!isReviewAllowedEnvironment()) return false;
     const params = new URLSearchParams(window.location.search);
     return params.get('review') === 'true';
   });
@@ -116,14 +117,15 @@ export function App() {
       target = 'orbitdrop';
     }
 
+    const allowReview = Boolean(enableReview) && isReviewAllowedEnvironment();
     setActiveGame(target);
-    setIsReviewMode(enableReview);
+    setIsReviewMode(allowReview);
 
     const url = new URL(window.location);
     url.searchParams.delete('game');
     url.searchParams.delete('dash');
 
-    if (enableReview) {
+    if (allowReview) {
       url.searchParams.set('review', 'true');
     } else {
       url.searchParams.delete('review');
@@ -156,7 +158,7 @@ export function App() {
       setActiveGame(nextGame);
       const params = new URLSearchParams(window.location.search);
       setChallengeCode(params.get('c'));
-      setIsReviewMode(params.get('review') === 'true');
+      setIsReviewMode(isReviewAllowedEnvironment() && params.get('review') === 'true');
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -285,8 +287,8 @@ export function App() {
         />
       )}
 
-      {/* Universal In-Game Review Drawer (Active when in review mode or launched from dash) */}
-      {['roots', 'ethnos', 'flagship', 'flaghex', 'orbitdrop', 'bearings', 'bearinglock', 'metro', 'relic'].includes(activeGame) && isReviewMode && (
+      {/* Universal In-Game Review Drawer (Active only in dev/studio review mode, never on production) */}
+      {['roots', 'ethnos', 'flagship', 'flaghex', 'orbitdrop', 'bearings', 'bearinglock', 'metro', 'relic'].includes(activeGame) && isReviewAllowedEnvironment() && isReviewMode && (
         <ReviewDrawer
           gameSlug={activeGame}
           gameTitle={getGameTitle(activeGame)}

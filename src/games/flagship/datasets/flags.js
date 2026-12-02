@@ -3525,6 +3525,33 @@ export function generateDailyRound(pool = FLAGS_DATASET, prng = Math.random) {
 }
 
 /**
+ * Generates an escalating Infinite Patrol pool:
+ * starts easy (Tier 1 Iconic) and gradually ramps through Tier 2 -> Tier 5 Boss.
+ */
+export function generateInfiniteFlagPool(pool = FLAGS_DATASET, prng = Math.random) {
+  const buckets = new Map();
+  for (const flag of pool) {
+    const tier = Number.isFinite(flag.tier) ? flag.tier : 3;
+    if (!buckets.has(tier)) buckets.set(tier, []);
+    buckets.get(tier).push(flag);
+  }
+
+  const scored = [];
+  for (const [tier, flags] of buckets.entries()) {
+    const shuffled = shuffleWithPrng(flags, prng);
+    const len = shuffled.length;
+    shuffled.forEach((flag, idx) => {
+      const progress = len > 1 ? idx / (len - 1) : 0;
+      const sortKey = (tier - 1) * 0.16 + progress;
+      scored.push({ flag, sortKey });
+    });
+  }
+
+  scored.sort((a, b) => a.sortKey - b.sortKey);
+  return scored.map((entry) => entry.flag);
+}
+
+/**
  * Generates a game round of `count` questions from the pool.
  * When count === 5 (Daily / Challenge standard), uses the curated Tier 1->5 progression.
  */

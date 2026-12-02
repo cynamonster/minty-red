@@ -46,7 +46,6 @@ import {
   ArrowRight,
   Compass,
   Heart,
-  Lightbulb,
   Clock,
   Globe,
   Play,
@@ -58,8 +57,6 @@ const DAILY_ROUNDS = 7;
 const MAX_DAILY_SCORE = DAILY_ROUNDS * 5000;
 const ENDLESS_HEARTS_MAX = 3;
 const ENDLESS_HEART_THRESHOLD_KM = 2000;
-const HINT_COST_MORPHEMES = 500;
-const HINT_COST_FAMILY = 1000;
 const ROOTS_EPOCH_MS = Date.UTC(2026, 10, 1); // Nov 1, 2026
 const SERIF_FONT = { fontFamily: "'Playfair Display', Georgia, serif" };
 
@@ -77,12 +74,6 @@ function getUtcCountdownString() {
   const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
   const s = String(diffSec % 60).padStart(2, '0');
   return `${h}:${m}:${s}`;
-}
-
-function formatStructuralMorphemes(morphemes = []) {
-  return morphemes
-    .map((m) => m.replace(/\s*\([^)]*\)/g, '').trim())
-    .filter(Boolean);
 }
 
 function getTierEmoji(points) {
@@ -168,8 +159,6 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
   const [totalScore, setTotalScore] = useState(0);
   const [hearts, setHearts] = useState(ENDLESS_HEARTS_MAX);
   const [endlessStreak, setEndlessStreak] = useState(0);
-  const [usedMorphemeHint, setUsedMorphemeHint] = useState(false);
-  const [usedFamilyHint, setUsedFamilyHint] = useState(false);
   const [userPin, setUserPin] = useState(null);
   const [isLocked, setIsLocked] = useState(false);
   const [roundResult, setRoundResult] = useState(null);
@@ -203,8 +192,6 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
     setUserPin(null);
     setIsLocked(false);
     setRoundResult(null);
-    setUsedMorphemeHint(false);
-    setUsedFamilyHint(false);
     roundStartTimeRef.current = Date.now();
   }, []);
 
@@ -353,11 +340,7 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
       { lat: currentQ.lat, lng: currentQ.lng }
     );
 
-    const rawPoints = calculateRegionScore(distanceKm);
-    const hintPenalty =
-      (usedMorphemeHint ? HINT_COST_MORPHEMES : 0) +
-      (usedFamilyHint ? HINT_COST_FAMILY : 0);
-    const points = Math.max(0, rawPoints - hintPenalty);
+    const points = calculateRegionScore(distanceKm);
 
     const lostHeart = mode === 'endless' && distanceKm > ENDLESS_HEART_THRESHOLD_KM;
     const nextHearts = lostHeart ? Math.max(0, hearts - 1) : hearts;
@@ -385,7 +368,6 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
       closestPoint,
       isInsideRegion: isInsideCore,
       points,
-      hintPenalty,
       lostHeart,
       regionName: currentRegions.regionName,
     });
@@ -868,7 +850,6 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
     );
   }
 
-  const structuralMorphemes = formatStructuralMorphemes(currentQ?.morphemes);
   const subtitleText =
     mode === 'endless'
       ? `Round ${currentIndex + 1} • ${totalScore.toLocaleString()} pts`
@@ -915,61 +896,6 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
           >
             {currentQ?.name}
           </h3>
-
-          {/* Pre-Lock Skill Hints */}
-          {!isLocked && (
-            <div className="mt-2.5 flex flex-col items-center gap-1.5">
-              {usedMorphemeHint && structuralMorphemes.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  {structuralMorphemes.map((token, idx) => (
-                    <span
-                      key={idx}
-                      className="text-[11px] px-2 py-0.5 rounded-lg bg-[#1b334d] border border-[#355478] text-[#f4a261] font-mono font-medium"
-                    >
-                      {token}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {usedFamilyHint && (
-                <div className="text-[11px] px-2.5 py-0.5 rounded-lg bg-[#1b334d] border border-[#355478] text-[#dbe7f3] font-mono font-semibold">
-                  {currentQ?.origin} • {currentQ?.era}
-                </div>
-              )}
-
-              {(!usedMorphemeHint || !usedFamilyHint) && (
-                <div className="flex items-center justify-center gap-2 mt-0.5">
-                  {!usedMorphemeHint && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playTap();
-                        setUsedMorphemeHint(true);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#1b334d] hover:bg-[#244363] border border-[#355478] text-[10px] font-mono font-bold text-[#f4a261] flex items-center gap-1 transition-all active:scale-95"
-                    >
-                      <Lightbulb className="w-3 h-3" />
-                      Morphemes (-{HINT_COST_MORPHEMES})
-                    </button>
-                  )}
-                  {!usedFamilyHint && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playTap();
-                        setUsedFamilyHint(true);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#1b334d] hover:bg-[#244363] border border-[#355478] text-[10px] font-mono font-bold text-[#dbe7f3] flex items-center gap-1 transition-all active:scale-95"
-                    >
-                      <Lightbulb className="w-3 h-3" />
-                      Family &amp; Era (-{HINT_COST_FAMILY})
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Post-Lock Compact Etymology Reveal */}
           {isLocked && roundResult && (

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { updateGameReview, copyToClipboard, generateAgentPrompt } from '../storage/studioStorage';
 import { soundEngine } from '../audio/soundEngine';
+import { isReviewAllowedEnvironment } from '../utils/environment';
 
 const QUICK_TAGS = [
   'Timer too fast',
@@ -25,7 +26,7 @@ const QUICK_TAGS = [
 ];
 
 export function ReviewDrawer({ gameSlug, gameTitle, onReviewSubmitted }) {
-  const isReviewActive = typeof window !== 'undefined' && (
+  const isReviewActive = typeof window !== 'undefined' && isReviewAllowedEnvironment() && (
     new URLSearchParams(window.location.search).get('review') === 'true' ||
     window.location.hostname.startsWith('dash.')
   );

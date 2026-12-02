@@ -4,6 +4,7 @@ import {
   LAYOUT_METADATA,
   generateQuestion,
   generateGameRound,
+  generateInfiniteFlagPool,
 } from './datasets/flags';
 import {
   ROUND_TIME_SECONDS,
@@ -463,9 +464,9 @@ export function FlagshipGame({
       const nextIdx = currentIndex + 1;
       if (nextIdx + 2 >= questions.length) {
         if (!infinitePoolRef.current || infinitePoolRef.current.length === 0) {
-          infinitePoolRef.current = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
+          infinitePoolRef.current = generateInfiniteFlagPool(FLAGS_DATASET, Math.random);
         }
-        const nextFlag = infinitePoolRef.current.pop();
+        const nextFlag = infinitePoolRef.current.shift();
         const nextQ = generateQuestion(nextFlag, FLAGS_DATASET, Math.random);
         setQuestions((prev) => [...prev, nextQ]);
       }
@@ -506,9 +507,9 @@ export function FlagshipGame({
         const nextIdx = currentIndex + 1;
         if (nextIdx + 2 >= questions.length) {
           if (!infinitePoolRef.current || infinitePoolRef.current.length === 0) {
-            infinitePoolRef.current = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
+            infinitePoolRef.current = generateInfiniteFlagPool(FLAGS_DATASET, Math.random);
           }
-          const nextFlag = infinitePoolRef.current.pop();
+          const nextFlag = infinitePoolRef.current.shift();
           const nextQ = generateQuestion(nextFlag, FLAGS_DATASET, Math.random);
           setQuestions((prev) => [...prev, nextQ]);
         }
@@ -576,10 +577,10 @@ export function FlagshipGame({
     const sessionSeed = Math.floor(Math.random() * 999999) + 1;
     activeSeedRef.current = sessionSeed;
 
-    const shuffled = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
-    const initialFlags = shuffled.slice(0, 5);
+    const orderedFlags = generateInfiniteFlagPool(FLAGS_DATASET, Math.random);
+    const initialFlags = orderedFlags.slice(0, 5);
     // Store remaining pool without duplicating the initial 5 flags
-    infinitePoolRef.current = shuffled.slice(5);
+    infinitePoolRef.current = orderedFlags.slice(5);
 
     const initialBatch = initialFlags.map((flag) =>
       generateQuestion(flag, FLAGS_DATASET, Math.random)
@@ -896,7 +897,8 @@ export function FlagshipGame({
                 Flagship
               </h1>
               <p className="text-xs text-slate-300 max-w-xs mx-auto mt-1 font-sans leading-snug">
-                Identify national flags by their{' '}<br />
+                Identify national flags by
+                 their{' '}<br />
                 <span className="text-amber-400 font-semibold">color proportions</span> before
                 time runs out.
               </p>
@@ -996,20 +998,27 @@ export function FlagshipGame({
               <button
                 type="button"
                 onClick={() => startDailyGame(null)}
-                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs tracking-wider shadow-lg shadow-amber-600/30 active:scale-[0.98] transition-all flex items-center justify-between"
+                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs tracking-wider shadow-lg shadow-amber-500/30 active:scale-[0.98] transition-all flex items-center justify-between"
               >
                 <div className="flex items-center gap-2.5 text-left">
-                  <Anchor className="w-5 h-5 text-slate-950 shrink-0" />
+                  <div className="w-9 h-9 rounded-xl bg-slate-950/15 flex items-center justify-center shrink-0">
+                    <Play className="w-5 h-5 fill-slate-950 text-slate-950" />
+                  </div>
                   <div>
-                    <div className="text-sm font-black leading-none">
-                      DAILY VOYAGE #{todayVoyageNumber}
+                    <div className="text-sm font-black leading-none flex items-center gap-1.5">
+                      <span>PLAY DAILY</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/15 font-mono-code font-bold">
+                        #{todayVoyageNumber}
+                      </span>
                     </div>
-                    <div className="text-[10px] text-amber-950/85 font-mono-code font-bold mt-0.5">
-                      5 Escalating Flags • Iconic → Boss
+                    <div className="text-[10px] text-amber-950/90 font-mono-code font-bold mt-1">
+                      5 Flags • Easy → Hard
                     </div>
                   </div>
                 </div>
-                <Play className="w-4 h-4 fill-slate-950 text-slate-950 shrink-0" />
+                <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-950 text-amber-400 shrink-0">
+                  Start
+                </span>
               </button>
             )}
 
@@ -1017,28 +1026,28 @@ export function FlagshipGame({
             <button
               type="button"
               onClick={startInfiniteGame}
-              className="w-full py-3 px-4 rounded-2xl bg-[#08121f] hover:bg-[#0c1a2d] border-2 border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-between group"
+              className="w-full py-3 px-4 rounded-2xl bg-[#08121f] hover:bg-[#0c1a2d] border-2 border-amber-500/40 hover:border-amber-400 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-between group"
             >
               <div className="flex items-center gap-2.5 text-left">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
                   <InfinityIcon className="w-5 h-5 text-amber-400" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-amber-200 leading-none">
-                    INFINITE SEA PATROL
+                  <div className="text-sm font-black text-amber-200 leading-none">
+                    PLAY INFINITE
                   </div>
-                  <div className="text-[10px] text-slate-400 font-mono-code mt-0.5">
+                  <div className="text-[10px] text-slate-300 font-mono-code mt-1">
                     {isPassHolder
                       ? 'Endless Flags • Unlimited Pass'
                       : infiniteCheck.allowed
-                      ? 'Endless Flags • 1 Free Daily Patrol'
+                      ? 'Endless Flags • 1 Free Daily Run'
                       : h5Active
-                      ? 'Watch Short Ad for +1 Patrol'
-                      : '3 Fouls Allowed • Pass Unlocks Unlimited'}
+                      ? 'Watch Short Ad for +1 Run'
+                      : '3 Strikes • Pass Unlocks Unlimited'}
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              <Play className="w-4 h-4 fill-amber-400 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
             </button>
 
             {/* Utility Row: Past Voyages Archive + Flag Codex */}

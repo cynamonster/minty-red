@@ -107,7 +107,7 @@ export function getFlagshipRating({ mode, correctCount, totalCount }) {
 
 /**
  * Formats a high-CTR spoiler-free share card for Daily, Archive, Challenge, and Infinite runs.
- * Symbol key: ⚡🟩 fast clean solve (<=4s), 🟩 clean solve, 🟨 solved with clue, 🟥 missed/timeout.
+ * Symbol key: 🟩 clean solve, 🟨 solved with clue, 🟥 missed/timeout.
  */
 export function formatFlagshipShareText({
   mode,
@@ -126,9 +126,6 @@ export function formatFlagshipShareText({
     .map((h) => {
       if (!h.correct) return '🟥';
       if (h.usedClue) return '🟨';
-      if (typeof h.timeSpent === 'number' && h.timeSpent <= FAST_SOLVE_THRESHOLD_SECONDS) {
-        return '⚡🟩';
-      }
       return '🟩';
     })
     .join(' ');

@@ -11,6 +11,7 @@ import {
   getAccessibleColorName,
   generateGameRound,
   generateQuestion,
+  generateInfiniteFlagPool,
 } from '../src/games/flagship/datasets/flags.js';
 import {
   getVoyageNumber,
@@ -239,10 +240,30 @@ test('Voyage number, UTC countdown, share text, and exact-seed 1v1 challenge rou
     challengeUrl: 'https://minty.red/flagship?c=test',
   });
   assert.ok(shareText.includes('FLAGSHIP #335'));
-  assert.ok(shareText.includes('⚡🟩 🟩 🟨 🟥 ⚡🟩'));
+  assert.ok(shareText.includes('🟩 🟩 🟨 🟥 🟩'));
+  assert.ok(!shareText.includes('⚡'));
   assert.ok(shareText.includes('5 Day Streak'));
 
   assert.equal(getFlagshipRating({ mode: 'daily', correctCount: 5, totalCount: 5 }).title, 'Fleet Admiral');
+});
+
+test('Infinite mode pool starts easy (Tier 1) and escalates gradually in difficulty', () => {
+  const pool = generateInfiniteFlagPool(FLAGS_DATASET, createPRNG(12345));
+  assert.equal(pool.length, FLAGS_DATASET.length);
+  assert.equal(new Set(pool.map((f) => f.id)).size, FLAGS_DATASET.length);
+
+  // First 5 flags should all be Tier 1 (Iconic)
+  for (const f of pool.slice(0, 5)) {
+    assert.equal(f.tier, 1, `Expected initial flag ${f.country} to be Tier 1`);
+  }
+
+  // Average tier should increase across quartiles of the run
+  const avgTier = (slice) => slice.reduce((sum, f) => sum + f.tier, 0) / slice.length;
+  const q1 = avgTier(pool.slice(0, 20));
+  const q2 = avgTier(pool.slice(20, 60));
+  const q3 = avgTier(pool.slice(60, 110));
+  const q4 = avgTier(pool.slice(110));
+  assert.ok(q1 < q2 && q2 < q3 && q3 < q4, `Expected monotonic tier ramp: ${q1}, ${q2}, ${q3}, ${q4}`);
 });
 
 console.log(`\nAll ${passed} Flagship v3 unit test suites passed!`);

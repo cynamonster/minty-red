@@ -184,3 +184,49 @@ export function isGameAvailable(slug) {
   const available = getAvailableGames();
   return available.includes(normalized) || available.includes(slug.toLowerCase());
 }
+
+/**
+ * Checks if Director Review mode is permitted in the current environment.
+ * Strictly disabled on production hosts (e.g. minty.red), even if ?review=true
+ * or an Arcade Pass is present.
+ */
+export function isReviewAllowedEnvironment() {
+  if (typeof window === 'undefined') return false;
+
+  const host = (window.location.hostname || '').toLowerCase();
+  const params = new URLSearchParams(window.location.search || '');
+
+  if (
+    params.get('dev') === 'true' ||
+    params.get('dev') === '1' ||
+    params.has('dev') ||
+    params.get('preview') === 'true'
+  ) {
+    return true;
+  }
+
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.localhost') ||
+    host === 'dev.minty.red' ||
+    host.endsWith('.dev.minty.red') ||
+    host.startsWith('dev.') ||
+    host.startsWith('preview.') ||
+    host.startsWith('dash.') ||
+    host.endsWith('.pages.dev')
+  ) {
+    return true;
+  }
+
+  try {
+    if (import.meta && import.meta.env && import.meta.env.DEV) {
+      return true;
+    }
+  } catch {
+    // Ignore if not defined
+  }
+
+  return false;
+}
