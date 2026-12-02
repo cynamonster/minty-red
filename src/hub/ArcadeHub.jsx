@@ -225,7 +225,7 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               )}
             </div>
             <div className="text-[9px] font-mono text-emerald-400/90 font-semibold uppercase tracking-wider">
-              [SYS_VER: 2.5.0 // ONLINE]
+              5-Minute Daily Brain Arcade
             </div>
           </div>
         </div>
