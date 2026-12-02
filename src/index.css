@@ -120,3 +120,12 @@
 .telegraph-btn-wrong {
   box-shadow: 0 3px 0 #881337, 0 4px 8px rgba(244, 63, 94, 0.2) !important;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

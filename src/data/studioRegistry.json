@@ -128,14 +128,14 @@
     {
       "slug": "flagship",
       "title": "Flagship: Flag Identification",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "status": "shipped",
       "rating": 5,
       "tagline": "Flag Identification",
-      "description": "Identify sovereign naval ensigns from abstract optical color signals before boiler steam pressure vents! Features rigged yardarm halyard, Bourdon steam tube timer, and telegraph keys.",
+      "description": "Decode 164 sovereign flags from pixel-verified color proportions before boiler steam pressure vents! Features escalating 5-tier Daily Voyages, Region & Layout optical clues, Flag Codex, and 1v1 exact-seed challenges.",
       "category": "Naval / Geography / Reflex",
-      "targetSessionSeconds": 30,
-      "updatedAt": "2026-11-25T11:15:00Z",
+      "targetSessionSeconds": 45,
+      "updatedAt": "2026-12-01T15:00:00Z",
       "feedbackHistory": [
         {
           "rating": 5,

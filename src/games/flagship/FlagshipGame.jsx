@@ -1,611 +1,129 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   FLAGS_DATASET,
+  LAYOUT_METADATA,
   generateQuestion,
   generateGameRound,
 } from './datasets/flags';
+import {
+  ROUND_TIME_SECONDS,
+  DAILY_ROUNDS,
+  INFINITE_MAX_STRIKES,
+  FAST_SOLVE_THRESHOLD_SECONDS,
+  CLUE_COSTS,
+  getDifficultyTierMeta,
+  getVoyageNumber,
+  getUtcCountdownParts,
+  calculateRoundPoints,
+  getFlagshipRating,
+  formatFlagshipShareText,
+  getDiscoveredFlagIds,
+  recordDiscoveredFlags,
+  getSavedDailyDispatch,
+  saveDailyDispatch,
+  getColorLabelsPref,
+  setColorLabelsPref,
+  bumpAndCheckFirstSession,
+} from './utils/flagshipHelpers';
+import {
+  preloadFlag,
+  FlagGraphic,
+  SpyglassLensDisplay,
+  LayoutSilhouetteIcon,
+  ColorBreakdownBar,
+  YardarmRigging,
+  BourdonSteamStrip,
+  FlagCodexModal,
+} from './components/FlagshipVisuals';
 import { GameContainer } from '../../shared/components/GameContainer';
 import { AdBanner } from '../../shared/components/AdBanner';
+import { NextGameDrawer } from '../../shared/components/NextGameDrawer';
+import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import {
+  getTodayKey,
   getDailySeed,
   createPRNG,
   saveGameScore,
   getGameStats,
   canPlayInfiniteMode,
   incrementDailyInfinitePlays,
+  grantRewardedInfinitePlay,
   saveArchiveScore,
 } from '../../shared/storage/playerStorage';
 import { useArcadePass } from '../../shared/context/ArcadePassContext';
-import { GameArchivePicker } from '../../shared/components/GameArchivePicker';
 import {
-  formatWordleShare,
-  shareResult,
-  copyShareText,
-} from '../../shared/share/shareService';
+  isH5AdsEnabled,
+  showRewardedAd,
+  showInterstitialAd,
+  evaluateWarpCheckpointEligibility,
+} from '../../shared/ads/h5AdsService';
 import {
-  encodeChallenge,
-  decodeChallenge,
-} from '../../shared/challenge/challengeCodec';
+  trackGameStart,
+  trackShare,
+  trackMonetizationEvent,
+} from '../../shared/analytics/analyticsService';
+import { shareResult, copyShareText } from '../../shared/share/shareService';
+import { encodeChallenge, decodeChallenge } from '../../shared/challenge/challengeCodec';
 import {
-  Zap,
   Flame,
-  Trophy,
   RotateCcw,
-  Flag,
   Calendar,
   Share2,
   Swords,
   Play,
   CheckCircle2,
   XCircle,
-  Clock,
   ArrowRight,
   Anchor,
   Compass,
   Check,
-  Ship,
   ShipWheel,
-  Infinity as InfinityIcon
+  Infinity as InfinityIcon,
+  BookOpen,
+  Eye,
+  Grid2x2,
+  Clock,
+  Wrench,
+  Sparkles,
+  X,
 } from 'lucide-react';
 
-const ROUND_TIME_SECONDS = 25;
-const DAILY_ROUNDS = 5;
-const INFINITE_MAX_STRIKES = 3;
-
-// Morse code phonetic patterns for telegraph keys
-const MORSE_KEYS = ['··—·', '··', '—·', '·——·'];
-
-// Color names for naval hex callouts
-const COLOR_NAMES = {
-  '#002654': 'Marine Blue',
-  '#FFFFFF': 'Sea Foam',
-  '#ED2939': 'Port Ensign',
-  '#009246': 'Verdant Cape',
-  '#CE2B37': 'Crimson Crest',
-  '#000000': 'Basalt Black',
-  '#DD0000': 'Imperial Red',
-  '#FFCC00': 'Naval Brass',
-  '#AA151B': 'Castilian Red',
-  '#F1BF00': 'Spanish Gold',
-  '#00247D': 'Royal Navy Blue',
-  '#CF142B': 'St George Red',
-  '#BC002D': 'Rising Crimson',
-};
-
-function getColorName(hex) {
-  if (COLOR_NAMES[hex]) return COLOR_NAMES[hex];
-  if (hex.toLowerCase() === '#ffffff') return 'Ensign White';
-  if (hex.toLowerCase() === '#000000') return 'Night Basalt';
-  return 'Signal Tint';
-}
-
-// ============================================================================
-// 1. MASTHEAD YARDARM RIGGING & SIGNAL PENNANTS
-// ============================================================================
-
-function YardarmPennant({ index, isCurrent, isPast, result }) {
-  if (!isPast) {
-    return (
-      <div
-        className={`relative flex flex-col items-center justify-center transition-all ${
-          isCurrent ? 'scale-110' : 'opacity-35'
-        }`}
-        title={`Round ${index + 1}`}
-      >
-        {/* Brass clip on the yardarm wire */}
-        <div
-          className={`w-2.5 h-2.5 rounded-full border-2 transition-all ${
-            isCurrent
-              ? 'border-amber-400 bg-amber-500 shadow-lg shadow-amber-400/60 animate-pulse'
-              : 'border-slate-700 bg-slate-900'
-          }`}
-        />
-        <div className="w-[1px] h-1.5 bg-amber-700/60" />
-        <div
-          className={`w-4 h-3.5 rounded border flex items-center justify-center text-[8px] font-mono-code ${
-            isCurrent
-              ? 'border-amber-400/80 bg-amber-950/60 text-amber-300 font-bold'
-              : 'border-dashed border-slate-700 text-slate-500'
-          }`}
-        >
-          {isCurrent ? '' : String(index + 1).padStart(2, '0')}
-        </div>
-      </div>
-    );
-  }
-
-  // Foul Marker / Storm knot for missed or timed out round
-  if (!result || !result.correct) {
-    return (
-      <div
-        className="relative flex flex-col items-center animate-in zoom-in-75 duration-200"
-        title={`Round ${index + 1}: Missed (${result?.target?.country || 'Timeout'})`}
-      >
-        <div className="w-2.5 h-2.5 rounded-full border border-rose-500 bg-rose-950 shadow" />
-        <div className="w-[1px] h-1.5 bg-rose-700" />
-        <div className="w-5 h-4 rounded bg-rose-950/90 border border-rose-500/80 flex items-center justify-center text-rose-400 text-[10px] font-bold shadow">
-          ✕
-        </div>
-      </div>
-    );
-  }
-
-  // Correct answer: Hoisted Swallowtail Signal Pennant with flutter animation
-  const target = result.target;
-  const colors = target.colors || ['#38bdf8'];
-  const proportions = target.proportions || [1];
-  const sum = proportions.reduce((a, b) => a + b, 0);
-  const clipId = `yardarm-clip-${index}-${target.id}`;
-
-  return (
-    <div
-      className="relative flex flex-col items-center group transition-transform hover:scale-125 animate-in zoom-in-75 duration-300"
-      title={`Round ${index + 1}: ${target.country}`}
-    >
-      {/* Brass ring fitting */}
-      <div className="w-2.5 h-2.5 rounded-full border border-amber-300 bg-amber-500 shadow-sm shadow-amber-500/40" />
-      {/* Lanyard drop line */}
-      <div className="w-[1px] h-1.5 bg-amber-400/90" />
-      
-      {/* Swallowtail Pennant SVG */}
-      <svg
-        viewBox="0 0 34 20"
-        className="w-7 h-4.5 drop-shadow-md origin-left pennant-flutter cursor-pointer"
-        style={{
-          filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.6))',
-        }}
-      >
-        <defs>
-          <clipPath id={clipId}>
-            <path d="M 0,0 L 32,0 L 24,10 L 32,20 L 0,20 Z" />
-          </clipPath>
-        </defs>
-        <g clipPath={`url(#${clipId})`}>
-          {colors.map((c, idx) => {
-            let offset = 0;
-            for (let j = 0; j < idx; j++) offset += proportions[j];
-            const x = (offset / sum) * 32;
-            const w = (proportions[idx] / sum) * 32 + 0.5;
-            return <rect key={idx} x={x} y="0" width={w} height="20" fill={c} />;
-          })}
-        </g>
-        <path
-          d="M 0,0 L 32,0 L 24,10 L 32,20 L 0,20 Z"
-          fill="none"
-          stroke="#050a14"
-          strokeWidth="1.2"
-          opacity="0.6"
-        />
-      </svg>
-    </div>
-  );
-}
-
-function YardarmRigging({ totalRounds, currentIndex, history, isInfinite = false, strikes = 0 }) {
-  const correctCount = history.filter((h) => h.correct).length;
-  const isFullDress = !isInfinite && correctCount === totalRounds && history.length === totalRounds;
-
-  // In infinite mode, show a rolling halyard of up to 7 pennants
-  const slots = [];
-  if (isInfinite) {
-    const windowSize = 7;
-    const end = Math.max(currentIndex + 1, history.length);
-    const start = Math.max(0, end - windowSize);
-    for (let i = start; i < end; i++) {
-      slots.push(i);
-    }
-  } else {
-    for (let i = 0; i < totalRounds; i++) {
-      slots.push(i);
-    }
-  }
-
-  return (
-    <div className="w-full bg-[#08121f] border-2 border-amber-900/50 rounded-2xl p-2.5 shadow-2xl relative overflow-hidden">
-      {/* Top Telemetry Header */}
-      <div className="flex items-center justify-between text-[10px] font-mono-code uppercase tracking-wider mb-2 px-1">
-        <span className="flex items-center gap-1.5 font-bold text-amber-400">
-          <Anchor className="w-3.5 h-3.5 text-amber-400" />
-          {isFullDress ? (
-            <span className="text-amber-400 ml-1.5 font-bold animate-pulse">DRESSED SHIP</span>
-          ) : isInfinite ? (
-            'Infinite Sea Patrol'
-          ) : (
-            'Daily Voyage' // add # of voyage. e.g., Daily Voyage #220. Should increment daily.
-          )}
-        </span>
-        <span className="text-amber-200/80">
-          {isInfinite ? (
-            <>
-              Flags: <strong className="text-white">{correctCount}</strong> • Fouls:{' '}
-              <strong className={strikes >= 2 ? 'text-rose-400' : 'text-amber-300'}>
-                {strikes}/3
-              </strong>
-            </>
-          ) : (
-            <>
-              Flags: <strong className="text-white">{correctCount}</strong> / {totalRounds}
-            </>
-          )}
-        </span>
-      </div>
-
-      {/* The Yardarm Structure */}
-      <div className="relative w-full py-1.5 px-3 flex items-center justify-between min-h-[42px] bg-[#050c17] rounded-xl border border-amber-900/40">
-        {/* Wooden/Steel Horizontal Yardarm Spar */}
-        <div className="absolute left-2.5 right-2.5 top-2.5 h-[3px] bg-gradient-to-r from-amber-700 via-amber-400 to-amber-700 rounded-full shadow" />
-        {/* Masthead brass fittings */}
-        <div className="absolute left-1.5 top-2 w-2 h-2 rounded-full bg-amber-300 border border-black shadow" />
-        <div className="absolute right-1.5 top-2 w-2 h-2 rounded-full bg-amber-300 border border-black shadow" />
-
-        {slots.map((idx) => {
-          const isPast = idx < history.length;
-          const isCurrent = idx === currentIndex && !isPast;
-          const result = isPast ? history[idx] : null;
-
-          return (
-            <YardarmPennant
-              key={idx}
-              index={idx}
-              isCurrent={isCurrent}
-              isPast={isPast}
-              result={result}
-            />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 2. BOURDON GLASS STEAM TUBE (PANORAMIC TIMER)
-// ============================================================================
-
-function BourdonSteamTube({ timeLeft, maxTime }) {
-  const frac = Math.max(0, Math.min(1, timeLeft / maxTime));
-  const psi = Math.round(frac * 300);
-  const isCritical = timeLeft <= 5 && timeLeft > 0;
-  const isWarning = timeLeft <= 10 && !isCritical;
-  const needlePct = Math.max(3, Math.min(97, 3 + frac * 94));
-  const bonusYield = Math.round(500 * frac);
-
-  let statusText = 'NORMAL HEAD STEAM';
-  let statusColor = 'text-sky-300';
-  let pingClass = 'bg-sky-400';
-
-  if (isCritical) {
-    statusText = 'BLOW-OFF VALVE DANGER';
-    statusColor = 'text-rose-400 font-bold';
-    pingClass = 'bg-rose-500 animate-ping';
-  } else if (isWarning) {
-    statusText = 'PRESSURE HEAD FALLING';
-    statusColor = 'text-amber-400';
-    pingClass = 'bg-amber-400';
-  }
-
-  return (
-    <div className="w-full bg-[#07111e] border-2 border-amber-900/50 rounded-2xl p-2.5 shadow-xl space-y-1.5">
-      {/* Telemetry Header */}
-      <div className="flex items-center justify-between text-[10px] font-mono-code px-1">
-        <span className="flex items-center gap-1.5 font-bold text-amber-300">
-          <span>♨</span>
-          <span>BOILER MANOMETER TUBE</span>
-        </span>
-        <span className="text-slate-400">
-          PRESSURE:{' '}
-          <strong className={isCritical ? 'text-rose-400 animate-pulse' : 'text-amber-300'}>
-            {psi} PSI
-          </strong>{' '}
-          • <strong className="text-white">{timeLeft.toFixed(1)}s</strong>
-        </span>
-      </div>
-
-      {/* The Heavy Brass Glass Tube with Sliding Needle */}
-      <div className="relative pt-3 pb-0.5">
-        {/* Sliding Brass Needle */}
-        <div
-          className="absolute top-0 transition-all duration-75 flex flex-col items-center -translate-x-1/2 z-20 pointer-events-none"
-          style={{ left: `${needlePct}%` }}
-        >
-          <div className="w-2.5 h-2.5 rounded-full bg-amber-400 border border-black shadow flex items-center justify-center">
-            <div className="w-1 h-1 rounded-full bg-white" />
-          </div>
-          <div className="w-0 h-0 border-l-[3.5px] border-l-transparent border-r-[3.5px] border-r-transparent border-t-[4.5px] border-t-amber-400" />
-        </div>
-
-        {/* Brass Outer Tube Casing */}
-        <div className="h-8 rounded-xl bg-[#030710] border-2 border-amber-600/90 p-0.5 relative overflow-hidden shadow-2xl flex items-center">
-          {/* Left Brass End-Cap Valve */}
-          <div className="absolute left-0 top-0 bottom-0 w-2.5 bg-gradient-to-r from-amber-700 to-amber-900 border-r border-black z-10 flex items-center justify-center">
-            <div className="w-1 h-1 rounded-full bg-amber-300" />
-          </div>
-          {/* Right Brass End-Cap Valve */}
-          <div className="absolute right-0 top-0 bottom-0 w-2.5 bg-gradient-to-l from-amber-700 to-amber-900 border-l border-black z-10 flex items-center justify-center">
-            <div className="w-1 h-1 rounded-full bg-amber-300" />
-          </div>
-
-          {/* Luminous Glowing Steam Column */}
-          <div
-            className={`h-full rounded-lg transition-all duration-75 relative shadow-lg ${
-              isCritical
-                ? 'bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 animate-pulse'
-                : 'bg-gradient-to-r from-rose-600 via-amber-400 to-sky-400'
-            }`}
-            style={{ width: `${frac * 100}%` }}
-          >
-            {/* Meniscus Tip */}
-            <div className="absolute right-0 top-0 bottom-0 w-2 bg-white rounded-r-lg shadow-md shadow-white" />
-          </div>
-
-          {/* Glass Sheen */}
-          <div className="absolute inset-0 tube-glass-sheen pointer-events-none" />
-
-          {/* Engraved PSI Gradation Ticks */}
-          <div className="absolute inset-0 flex items-center justify-between px-4 pointer-events-none text-[8px] font-mono-code font-bold text-slate-300/80 z-10 select-none">
-            <span>0 PSI</span>
-            <span>75</span>
-            <span>150</span>
-            <span>225</span>
-            <span>300 PSI</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Telemetry Status Footer */}
-      <div className="flex items-center justify-between text-[9px] font-mono-code px-1 pt-0.5">
-        <span className="flex items-center gap-1.5">
-          <span className={`w-2 h-2 rounded-full ${pingClass}`} />
-          <span className={statusColor}>{statusText}</span>
-        </span>
-        <span className="text-amber-400 font-bold">
-          +{bonusYield} PTS SPEED BONUS
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 3. TARGET SWATCH PRESENTATION (ENSIGN vs SPYGLASS)
-// ============================================================================
-
-// Global cache of preloaded flag image URLs to avoid duplicate network requests
-const preloadedFlagUrls = new Set();
-
-function preloadFlag(flag) {
-  if (!flag) return;
-  const imageSrc = flag.image || `/images/flags/${flag.id}.svg`;
-  const fallbackSrc = `https://flagcdn.com/${flag.id}.svg`;
-
-  if (!preloadedFlagUrls.has(imageSrc)) {
-    preloadedFlagUrls.add(imageSrc);
-    const img = new Image();
-    img.src = imageSrc;
-    img.onerror = () => {
-      if (!preloadedFlagUrls.has(fallbackSrc)) {
-        preloadedFlagUrls.add(fallbackSrc);
-        const fallback = new Image();
-        fallback.src = fallbackSrc;
-      }
-    };
-  }
-}
-
-// Flag image graphic with fallback, normal horizontal naval ensign presentation
-function FlagGraphic({ flag, className = '' }) {
-  if (!flag) return null;
-  const imageSrc = flag.image || `/images/flags/${flag.id}.svg`;
-  const fallbackSrc = `https://flagcdn.com/${flag.id}.svg`;
-
-  return (
-    <div className={`flex flex-col items-center justify-center relative shrink-0 ${className}`}>
-      {/* Flag normal horizontal (unrotated) */}
-      <div className="w-20 h-14 sm:w-24 sm:h-16 flex items-center justify-center shrink-0">
-        <img
-          src={imageSrc}
-          alt={`Flag of ${flag.country}`}
-          onError={(e) => {
-            if (e.currentTarget.src !== fallbackSrc) {
-              e.currentTarget.src = fallbackSrc;
-            }
-          }}
-          className="max-w-full max-h-full object-contain rounded-md shadow-2xl border-2 border-amber-400/80 drop-shadow-xl"
-          loading="eager"
-          decoding="sync"
-        />
-      </div>
-    </div>
-  );
-}
-
-// Polished Sextant Minimalist Lens (Proportional Color Pie Chart - Guaranteed Circle)
-function SpyglassLensDisplay({ target }) {
-  if (!target) return null;
-
-  const colors = target.colors && target.colors.length > 0 ? target.colors : ['#38bdf8'];
-  const proportions = target.proportions && target.proportions.length > 0 ? target.proportions : [1];
-  const total = proportions.reduce((a, b) => a + b, 0);
-
-  const cx = 50;
-  const cy = 50;
-  const r = 38.5;
-
-  let accumulatedAngle = 0;
-  const slices = colors.map((color, i) => {
-    const fraction = proportions[i] / total;
-    const startAngle = accumulatedAngle;
-    const endAngle = accumulatedAngle + fraction * 360;
-    accumulatedAngle = endAngle;
-
-    const startRad = (startAngle - 90) * (Math.PI / 180);
-    const endRad = (endAngle - 90) * (Math.PI / 180);
-
-    const x1 = cx + r * Math.cos(startRad);
-    const y1 = cy + r * Math.sin(startRad);
-    const x2 = cx + r * Math.cos(endRad);
-    const y2 = cy + r * Math.sin(endRad);
-
-    const largeArc = fraction > 0.5 ? 1 : 0;
-    const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
-
-    return { color, d };
-  });
-
-  return (
-    <div className="w-full h-full flex items-center justify-center p-1 relative select-none">
-      {/* Precision Circular Eyeglass Lens Casing - guaranteed 1:1 concentric alignment */}
-      <div className="w-20 h-20 sm:w-24 sm:h-24 max-w-full max-h-full aspect-square shrink-0 flex items-center justify-center">
-        <svg
-          viewBox="0 0 100 100"
-          className="w-full h-full aspect-square block drop-shadow-2xl"
-          preserveAspectRatio="xMidYMid meet"
-        >
-          <defs>
-            {/* Outer Brushed Bronze Bevel Casing */}
-            <radialGradient id="spyglassOuterBevel" cx="30%" cy="25%" r="75%">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="20%" stopColor="#f59e0b" />
-              <stop offset="50%" stopColor="#b45309" />
-              <stop offset="80%" stopColor="#78350f" />
-              <stop offset="100%" stopColor="#451a03" />
-            </radialGradient>
-
-            {/* Inner Polished Brass Bezel Rim */}
-            <linearGradient id="spyglassInnerBevel" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#92400e" />
-              <stop offset="50%" stopColor="#fbbf24" />
-              <stop offset="100%" stopColor="#451a03" />
-            </linearGradient>
-
-            {/* Convex Optical Glass Lens Glare */}
-            <radialGradient id="spyglassLensGlare" cx="32%" cy="28%" r="65%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
-              <stop offset="35%" stopColor="#ffffff" stopOpacity="0.08" />
-              <stop offset="70%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#ffffff" stopOpacity="0.2" />
-            </radialGradient>
-
-            {/* Guaranteed Circular Mask for Slices */}
-            <clipPath id="spyglassLensClip">
-              <circle cx={cx} cy={cy} r={r} />
-            </clipPath>
-          </defs>
-
-          {/* 1. Heavy Outer Brass Bevel Ring */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r="48"
-            fill="url(#spyglassOuterBevel)"
-            stroke="#291203"
-            strokeWidth="1"
-          />
-
-          {/* 2. Inner Brass Bevel Rim */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r="44.5"
-            fill="#040914"
-            stroke="url(#spyglassInnerBevel)"
-            strokeWidth="1.2"
-          />
-
-          {/* 3. Nautical Compass Micro-Ticks / Dotted Signal Ring */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r="41.5"
-            fill="none"
-            stroke="#f59e0b"
-            strokeWidth="0.8"
-            strokeDasharray="1.2 2"
-            opacity="0.65"
-          />
-
-          {/* 4. Deep Navy Lens Seat Housing */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r="39.2"
-            fill="#030712"
-            stroke="#78350f"
-            strokeWidth="0.8"
-          />
-
-          {/* 5. Circular Flag Signal (Proportional Color Pie Slices) - Always 100% Concentric */}
-          <g clipPath="url(#spyglassLensClip)">
-            {slices.length === 1 ? (
-              <circle cx={cx} cy={cy} r={r} fill={slices[0].color} />
-            ) : (
-              slices.map((slice, idx) => (
-                <path
-                  key={idx}
-                  d={slice.d}
-                  fill={slice.color}
-                  stroke="#050a14"
-                  strokeWidth="0.8"
-                />
-              ))
-            )}
-          </g>
-
-          {/* 6. Precision Brass Lens Retaining Ring */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="none"
-            stroke="#d97706"
-            strokeWidth="1"
-            opacity="0.9"
-          />
-
-          {/* 7. Convex Optical Glass Glare Overlay */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="url(#spyglassLensGlare)"
-            pointerEvents="none"
-          />
-
-          {/* 8. Specular Glass Edge Highlight */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r - 0.5}
-            fill="none"
-            stroke="rgba(255,255,255,0.28)"
-            strokeWidth="0.6"
-            pointerEvents="none"
-          />
-        </svg>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 4. MAIN GAME COMPONENT
-// ============================================================================
-
-export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
+export function FlagshipGame({
+  onHome,
+  onSelectGame,
+  challengeCode,
+  isStandalone = false,
+}) {
   const [mode, setMode] = useState('menu'); // 'menu' | 'daily' | 'infinite' | 'challenge'
   const { isPassHolder, openPassModal } = useArcadePass();
   const [showArchive, setShowArchive] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
+  const [showInfiniteGateModal, setShowInfiniteGateModal] = useState(false);
+
+  const todayKey = getTodayKey();
+  const todayVoyageNumber = getVoyageNumber(todayKey);
+
   const [activeDateKey, setActiveDateKey] = useState(null);
+  const [isPracticeReplay, setIsPracticeReplay] = useState(false);
+
+  // Load stats with one-time legacy flaghex migration (without double-writing on completion)
   const [stats, setStats] = useState(() => {
     const s = getGameStats('flagship');
-    // Seamless fallback to legacy flaghex stats if flagship has no games played yet
     if (!s || s.gamesPlayed === 0) {
       const legacy = getGameStats('flaghex');
       if (legacy && legacy.gamesPlayed > 0) return legacy;
     }
     return s;
   });
+
+  const [savedDailyDispatch, setSavedDailyDispatch] = useState(() =>
+    getSavedDailyDispatch(todayKey)
+  );
+  const [discoveredFlagIds, setDiscoveredFlagIds] = useState(() => getDiscoveredFlagIds());
+  const [newlyDiscoveredCount, setNewlyDiscoveredCount] = useState(0);
+  const [showColorLabels, setShowColorLabels] = useState(() => getColorLabelsPref());
+  const [countdown, setCountdown] = useState(() => getUtcCountdownParts());
   const [challengeData, setChallengeData] = useState(null);
 
   // Active game state
@@ -614,10 +132,15 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
   const [totalScore, setTotalScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [maxRoundStreak, setMaxRoundStreak] = useState(0);
-  const [strikes, setStrikes] = useState(0); // 3 fouls in infinite mode
-  const [history, setHistory] = useState([]); // array of { correct, target, picked, timeSpent, points }
+  const [strikes, setStrikes] = useState(0);
+  const [hullRepairedThisRun, setHullRepairedThisRun] = useState(false);
+  const [history, setHistory] = useState([]);
 
-  // Current round timer state
+  // Optional tactical clues for current round
+  const [usedRegionClue, setUsedRegionClue] = useState(false);
+  const [usedLayoutClue, setUsedLayoutClue] = useState(false);
+
+  // Current round timer & reveal state
   const [timeLeft, setTimeLeft] = useState(ROUND_TIME_SECONDS);
   const [isRevealed, setIsRevealed] = useState(false);
   const [selectedAnswer, setSelectedAnswer] = useState(null);
@@ -632,22 +155,50 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
   const lastTickSecondRef = useRef(null);
   const totalGameTimeRef = useRef(0);
   const infinitePoolRef = useRef([]);
+  const activeSeedRef = useRef(getDailySeed(todayKey));
+  const isFirstSessionRef = useRef(bumpAndCheckFirstSession());
+  const infiniteRunsCompletedRef = useRef(0);
+  const interstitialSchedulerRef = useRef({
+    runStartAt: Date.now(),
+    adsShownInRun: 0,
+    lastInterstitialAt: 0,
+    lastRewardedAt: 0,
+    deferredFromStruggle: false,
+    deferredSectorsCount: 0,
+  });
 
-  // Challenge code listener
+  const h5Active = isH5AdsEnabled({ isPassHolder, isStandalone });
+  const infiniteCheck = canPlayInfiniteMode('flagship', isPassHolder);
+
+  const showToast = useCallback((message) => {
+    setCopyToast(message);
+    setTimeout(() => setCopyToast(null), 2600);
+  }, []);
+
+  // Tick UTC midnight countdown on menu & game over screens
+  useEffect(() => {
+    if (mode !== 'menu' && !gameOver) return;
+    setCountdown(getUtcCountdownParts());
+    const id = setInterval(() => setCountdown(getUtcCountdownParts()), 1000);
+    return () => clearInterval(id);
+  }, [mode, gameOver]);
+
+  // Decode incoming 1v1 challenge code (shows briefing card first instead of ambush-starting clock)
   useEffect(() => {
     if (challengeCode) {
       const decoded = decodeChallenge(challengeCode);
       if (decoded && (decoded.gameSlug === 'flagship' || decoded.gameSlug === 'flaghex')) {
         setChallengeData(decoded);
-        startChallenge(decoded);
+        setMode('menu');
+        setGameOver(false);
       }
     }
   }, [challengeCode]);
 
-  // Preload daily voyage flags immediately on mount so they are cached in memory
+  // Preload today's 5 daily flags on mount for instant reveals
   useEffect(() => {
     try {
-      const seed = getDailySeed();
+      const seed = getDailySeed(todayKey);
       const prng = createPRNG(seed);
       const dailyQuestions = generateGameRound(DAILY_ROUNDS, FLAGS_DATASET, prng);
       dailyQuestions.forEach((q) => {
@@ -656,25 +207,67 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
     } catch {
       // ignore
     }
-  }, []);
+  }, [todayKey]);
 
-  // Preload all flags in the active questions queue
+  // Preload active questions & lookahead
   useEffect(() => {
     if (!questions || questions.length === 0) return;
-    questions.forEach((q) => {
-      if (q?.target) preloadFlag(q.target);
-    });
-  }, [questions]);
-
-  // Preload current target and lookahead next target on index change
-  useEffect(() => {
-    if (questions[currentIndex]?.target) {
-      preloadFlag(questions[currentIndex].target);
-    }
-    if (questions[currentIndex + 1]?.target) {
-      preloadFlag(questions[currentIndex + 1].target);
-    }
+    if (questions[currentIndex]?.target) preloadFlag(questions[currentIndex].target);
+    if (questions[currentIndex + 1]?.target) preloadFlag(questions[currentIndex + 1].target);
+    if (questions[currentIndex + 2]?.target) preloadFlag(questions[currentIndex + 2].target);
   }, [currentIndex, questions]);
+
+  const handleToggleColorLabels = useCallback(() => {
+    soundEngine.playTap();
+    setShowColorLabels((prev) => {
+      const next = !prev;
+      setColorLabelsPref(next);
+      return next;
+    });
+  }, []);
+
+  const handleUseRegionClue = useCallback(() => {
+    if (isRevealed || gameOver || usedRegionClue) return;
+    soundEngine.playTap();
+    setUsedRegionClue(true);
+  }, [isRevealed, gameOver, usedRegionClue]);
+
+  const handleUseLayoutClue = useCallback(() => {
+    if (isRevealed || gameOver || usedLayoutClue) return;
+    soundEngine.playTap();
+    setUsedLayoutClue(true);
+  }, [isRevealed, gameOver, usedLayoutClue]);
+
+  const handleTimeout = useCallback(() => {
+    soundEngine.playWrong();
+    const elapsed = ROUND_TIME_SECONDS;
+    totalGameTimeRef.current += elapsed;
+
+    const currentQ = questions[currentIndex];
+    if (!currentQ) return;
+
+    setSelectedAnswer(null);
+    setRoundDeltaScore(0);
+    setRoundDeltaTime(elapsed);
+    setStreak(0);
+    if (mode === 'infinite') {
+      setStrikes((prev) => prev + 1);
+    }
+    setIsRevealed(true);
+
+    setHistory((prev) => [
+      ...prev,
+      {
+        correct: false,
+        target: currentQ.target,
+        picked: null,
+        timeSpent: elapsed,
+        points: 0,
+        timeout: true,
+        usedClue: usedRegionClue || usedLayoutClue,
+      },
+    ]);
+  }, [questions, currentIndex, mode, usedRegionClue, usedLayoutClue]);
 
   // Round Timer Loop
   useEffect(() => {
@@ -692,7 +285,6 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
       const remaining = Math.max(0, ROUND_TIME_SECONDS - elapsed);
       setTimeLeft(remaining);
 
-      // Play ticking audio in final 5 seconds
       if (remaining <= 5 && remaining > 0) {
         const tickSlot = Math.ceil(remaining);
         if (lastTickSecondRef.current !== tickSlot) {
@@ -710,134 +302,132 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
     return () => {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     };
-  }, [currentIndex, isRevealed, mode, gameOver]);
+  }, [currentIndex, isRevealed, mode, gameOver, handleTimeout]);
 
-  const handleTimeout = () => {
-    soundEngine.playWrong();
-    const elapsed = ROUND_TIME_SECONDS;
-    totalGameTimeRef.current += elapsed;
+  const handleChoice = useCallback(
+    (option) => {
+      if (isRevealed || gameOver) return;
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
 
-    const currentQ = questions[currentIndex];
-    setSelectedAnswer(null);
-    setRoundDeltaScore(0);
-    setRoundDeltaTime(elapsed);
-    setStreak(0);
-    if (mode === 'infinite') {
-      setStrikes((prev) => prev + 1);
-    }
-    setIsRevealed(true);
+      const elapsed = Math.min(
+        ROUND_TIME_SECONDS,
+        (Date.now() - roundStartTimeRef.current) / 1000
+      );
+      totalGameTimeRef.current += elapsed;
 
-    const roundData = {
-      correct: false,
-      target: currentQ.target,
-      picked: null,
-      timeSpent: elapsed,
-      points: 0,
-      timeout: true,
-    };
-    setHistory((prev) => [...prev, roundData]);
-  };
+      const currentQ = questions[currentIndex];
+      if (!currentQ) return;
 
-  const handleChoice = (option) => {
-    if (isRevealed || gameOver) return;
-    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+      const isCorrect = option.id === currentQ.target.id;
+      const usedAnyClue = usedRegionClue || usedLayoutClue;
+      setSelectedAnswer(option);
 
-    const elapsed = Math.min(
-      ROUND_TIME_SECONDS,
-      (Date.now() - roundStartTimeRef.current) / 1000
-    );
-    totalGameTimeRef.current += elapsed;
+      const roundPoints = calculateRoundPoints({
+        isCorrect,
+        elapsed,
+        maxTime: ROUND_TIME_SECONDS,
+        usedRegionClue,
+        usedLayoutClue,
+      });
 
-    const currentQ = questions[currentIndex];
-    const isCorrect = option.id === currentQ.target.id;
-    setSelectedAnswer(option);
-
-    let roundPoints = 0;
-    if (isCorrect) {
-      soundEngine.playCorrect();
-      // Scoring formula: 500 base + 500 * (remaining time fraction)
-      const speedFraction = Math.max(0, (ROUND_TIME_SECONDS - elapsed) / ROUND_TIME_SECONDS);
-      roundPoints = Math.round(500 + 500 * speedFraction);
-
-      const nextStreak = streak + 1;
-      setStreak(nextStreak);
-      if (nextStreak > maxRoundStreak) setMaxRoundStreak(nextStreak);
-      if (nextStreak >= 3) {
-        soundEngine.playStreak();
-      }
-    } else {
-      soundEngine.playWrong();
-      setStreak(0);
-      if (mode === 'infinite') {
-        setStrikes((prev) => prev + 1);
-      }
-    }
-
-    setRoundDeltaScore(roundPoints);
-    setRoundDeltaTime(elapsed);
-    setTotalScore((prev) => prev + roundPoints);
-    setIsRevealed(true);
-
-    const roundData = {
-      correct: isCorrect,
-      target: currentQ.target,
-      picked: option,
-      timeSpent: elapsed,
-      points: roundPoints,
-      timeout: false,
-    };
-    setHistory((prev) => [...prev, roundData]);
-  };
-
-  const handleNextRound = () => {
-    soundEngine.playTap();
-
-    if (mode === 'infinite') {
-      if (strikes >= INFINITE_MAX_STRIKES) {
-        finishGame();
-        return;
-      }
-
-      const nextIdx = currentIndex + 1;
-      // Replenish question queue as needed
-      if (nextIdx >= questions.length || nextIdx + 2 >= questions.length) {
-        if (!infinitePoolRef.current || infinitePoolRef.current.length === 0) {
-          infinitePoolRef.current = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
+      if (isCorrect) {
+        soundEngine.playCorrect();
+        const nextStreak = streak + 1;
+        setStreak(nextStreak);
+        if (nextStreak > maxRoundStreak) setMaxRoundStreak(nextStreak);
+        if (nextStreak >= 3) soundEngine.playStreak();
+      } else {
+        soundEngine.playWrong();
+        setStreak(0);
+        if (mode === 'infinite') {
+          setStrikes((prev) => prev + 1);
         }
-        const nextFlag = infinitePoolRef.current.pop();
-        const nextQ = generateQuestion(nextFlag, FLAGS_DATASET, Math.random);
-        setQuestions((prev) => [...prev, nextQ]);
       }
 
-      setIsRevealed(false);
-      setSelectedAnswer(null);
-      setCurrentIndex(nextIdx);
-      return;
-    }
+      setRoundDeltaScore(roundPoints);
+      setRoundDeltaTime(elapsed);
+      setTotalScore((prev) => prev + roundPoints);
+      setIsRevealed(true);
 
-    if (currentIndex + 1 >= questions.length) {
-      finishGame();
-    } else {
-      setIsRevealed(false);
-      setSelectedAnswer(null);
-      setCurrentIndex((prev) => prev + 1);
-    }
-  };
+      setHistory((prev) => [
+        ...prev,
+        {
+          correct: isCorrect,
+          target: currentQ.target,
+          picked: option,
+          timeSpent: elapsed,
+          points: roundPoints,
+          timeout: false,
+          usedClue: usedAnyClue,
+        },
+      ]);
+    },
+    [
+      isRevealed,
+      gameOver,
+      questions,
+      currentIndex,
+      usedRegionClue,
+      usedLayoutClue,
+      streak,
+      maxRoundStreak,
+      mode,
+    ]
+  );
 
-  const finishGame = () => {
+  const finishGame = useCallback(() => {
     setGameOver(true);
-    const correctCount = history.filter((h) => h.correct).length;
+    const correctEntries = history.filter((h) => h.correct);
+    const correctCount = correctEntries.length;
     const finalScore = totalScore;
-    const isDaily = mode === 'daily';
-    const totalCount = mode === 'infinite' ? Math.max(1, history.length) : (questions.length || 5);
+    const isOfficialDaily = mode === 'daily' && !activeDateKey && !isPracticeReplay;
+    const totalCount =
+      mode === 'infinite' ? Math.max(1, history.length) : questions.length || DAILY_ROUNDS;
+
+    // Log correctly identified flags into persistent Admiralty Codex
+    const beforeSet = new Set(getDiscoveredFlagIds());
+    const correctIds = correctEntries.map((h) => h.target?.id).filter(Boolean);
+    const newlyFound = correctIds.filter((id) => !beforeSet.has(id)).length;
+    const updatedCodex = recordDiscoveredFlags(correctIds);
+    setDiscoveredFlagIds(updatedCodex);
+    setNewlyDiscoveredCount(newlyFound);
+
+    if (mode === 'infinite') {
+      infiniteRunsCompletedRef.current += 1;
+    }
 
     if (activeDateKey) {
       saveArchiveScore('flagship', activeDateKey, finalScore);
-    } else {
-      saveGameScore('flagship', finalScore, isDaily, correctCount);
-      // Also update legacy storage for player backward compatibility
-      saveGameScore('flaghex', finalScore, isDaily, correctCount);
+    } else if (!isPracticeReplay) {
+      // Single canonical write to 'flagship' (fixes legacy double-analytics bug)
+      saveGameScore('flagship', finalScore, isOfficialDaily, correctCount);
       setStats(getGameStats('flagship'));
+
+      if (isOfficialDaily) {
+        const dispatchPayload = {
+          voyageNumber: todayVoyageNumber,
+          totalScore: finalScore,
+          correctCount,
+          totalCount,
+          totalTime: totalGameTimeRef.current,
+          maxRoundStreak,
+          seed: activeSeedRef.current,
+          history: history.map((h) => ({
+            correct: h.correct,
+            usedClue: Boolean(h.usedClue),
+            timeSpent: h.timeSpent,
+            points: h.points,
+            target: {
+              id: h.target.id,
+              country: h.target.country,
+              colors: h.target.colors,
+              proportions: h.target.proportions,
+            },
+          })),
+        };
+        saveDailyDispatch(todayKey, dispatchPayload);
+        setSavedDailyDispatch({ ...dispatchPayload, dateKey: todayKey });
+      }
     }
 
     const won =
@@ -849,46 +439,149 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
       setShowConfetti(true);
       soundEngine.playBullseye();
     }
-  };
+  }, [
+    history,
+    totalScore,
+    mode,
+    activeDateKey,
+    isPracticeReplay,
+    questions.length,
+    todayVoyageNumber,
+    maxRoundStreak,
+    todayKey,
+  ]);
 
-  // Start Daily Game (5 Seeded Flags)
-  const startDailyGame = (customDateKey = null) => {
+  const handleNextRound = useCallback(() => {
     soundEngine.playTap();
-    const seed = getDailySeed(customDateKey);
-    setActiveDateKey(customDateKey);
-    const prng = createPRNG(seed);
-    const roundQuestions = generateGameRound(DAILY_ROUNDS, FLAGS_DATASET, prng);
 
-    setQuestions(roundQuestions);
-    setCurrentIndex(0);
-    setTotalScore(0);
-    setStreak(0);
-    setMaxRoundStreak(0);
-    setStrikes(0);
-    setHistory([]);
-    setIsRevealed(false);
-    setSelectedAnswer(null);
-    setGameOver(false);
-    setShowConfetti(false);
-    totalGameTimeRef.current = 0;
-    setMode('daily');
-  };
+    if (mode === 'infinite') {
+      if (strikes >= INFINITE_MAX_STRIKES) {
+        finishGame();
+        return;
+      }
 
-  // Start Infinite Game (Continuous Sea Patrol with 3 Strikes)
-  const startInfiniteGame = () => {
-    soundEngine.playTap();
-    const check = canPlayInfiniteMode('flagship', isPassHolder);
-    if (!check.allowed) {
-      openPassModal('plans', "You've used today's free Infinite sea patrol. Unlock unlimited Infinite play with the Arcade Pass.");
+      const nextIdx = currentIndex + 1;
+      if (nextIdx + 2 >= questions.length) {
+        if (!infinitePoolRef.current || infinitePoolRef.current.length === 0) {
+          infinitePoolRef.current = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
+        }
+        const nextFlag = infinitePoolRef.current.pop();
+        const nextQ = generateQuestion(nextFlag, FLAGS_DATASET, Math.random);
+        setQuestions((prev) => [...prev, nextQ]);
+      }
+
+      setUsedRegionClue(false);
+      setUsedLayoutClue(false);
+      setIsRevealed(false);
+      setSelectedAnswer(null);
+      setCurrentIndex(nextIdx);
       return;
     }
-    incrementDailyInfinitePlays('flagship');
+
+    if (currentIndex + 1 >= questions.length) {
+      finishGame();
+    } else {
+      setUsedRegionClue(false);
+      setUsedLayoutClue(false);
+      setIsRevealed(false);
+      setSelectedAnswer(null);
+      setCurrentIndex((prev) => prev + 1);
+    }
+  }, [mode, strikes, currentIndex, questions.length, finishGame]);
+
+  // Rewarded Video: Repair Hull (-1 Foul) once per Infinite run
+  const handleRepairHull = useCallback(() => {
+    showRewardedAd({
+      name: 'flagship_repair_hull',
+      isPassHolder,
+      isStandalone,
+      onReward: () => {
+        setHullRepairedThisRun(true);
+        setStrikes((prev) => Math.max(0, prev - 1));
+        interstitialSchedulerRef.current.lastRewardedAt = Date.now();
+        trackMonetizationEvent('flagship_hull_repaired', { source: 'rewarded_ad', score: totalScore });
+        showToast('Hull repaired! 1 foul cleared — patrol continues.');
+
+        // Immediately advance to next vessel
+        const nextIdx = currentIndex + 1;
+        if (nextIdx + 2 >= questions.length) {
+          if (!infinitePoolRef.current || infinitePoolRef.current.length === 0) {
+            infinitePoolRef.current = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
+          }
+          const nextFlag = infinitePoolRef.current.pop();
+          const nextQ = generateQuestion(nextFlag, FLAGS_DATASET, Math.random);
+          setQuestions((prev) => [...prev, nextQ]);
+        }
+        setUsedRegionClue(false);
+        setUsedLayoutClue(false);
+        setIsRevealed(false);
+        setSelectedAnswer(null);
+        setCurrentIndex(nextIdx);
+      },
+      onUnavailable: () => {
+        showToast('Ad unavailable right now — sealing dispatch.');
+      },
+    });
+  }, [isPassHolder, isStandalone, totalScore, currentIndex, questions.length, showToast]);
+
+  // Start Daily or Archive Voyage (strict string guard fixes P0 SyntheticEvent bug)
+  const startDailyGame = useCallback(
+    (customDateKey = null, { practice = false } = {}) => {
+      soundEngine.playTap();
+      const validArchiveDate =
+        typeof customDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(customDateKey.trim())
+          ? customDateKey.trim()
+          : null;
+
+      const seedDate = validArchiveDate || todayKey;
+      const seed = getDailySeed(seedDate);
+      activeSeedRef.current = seed;
+      setActiveDateKey(validArchiveDate);
+      setIsPracticeReplay(Boolean(practice && !validArchiveDate));
+
+      const prng = createPRNG(seed);
+      const roundQuestions = generateGameRound(DAILY_ROUNDS, FLAGS_DATASET, prng);
+
+      setQuestions(roundQuestions);
+      setCurrentIndex(0);
+      setTotalScore(0);
+      setStreak(0);
+      setMaxRoundStreak(0);
+      setStrikes(0);
+      setHullRepairedThisRun(false);
+      setUsedRegionClue(false);
+      setUsedLayoutClue(false);
+      setHistory([]);
+      setIsRevealed(false);
+      setSelectedAnswer(null);
+      setGameOver(false);
+      setShowConfetti(false);
+      setNewlyDiscoveredCount(0);
+      totalGameTimeRef.current = 0;
+      setMode('daily');
+
+      trackGameStart(
+        'flagship',
+        validArchiveDate ? 'archive' : practice ? 'daily_practice' : 'daily'
+      );
+    },
+    [todayKey]
+  );
+
+  // Actual Infinite session launch (called after gate / optional interstitial)
+  const beginInfiniteSession = useCallback(() => {
     setActiveDateKey(null);
+    setIsPracticeReplay(false);
+
+    const sessionSeed = Math.floor(Math.random() * 999999) + 1;
+    activeSeedRef.current = sessionSeed;
 
     const shuffled = [...FLAGS_DATASET].sort(() => Math.random() - 0.5);
-    infinitePoolRef.current = shuffled;
+    const initialFlags = shuffled.slice(0, 5);
+    // Store remaining pool without duplicating the initial 5 flags
+    infinitePoolRef.current = shuffled.slice(5);
 
-    const initialBatch = shuffled.slice(0, 5).map((flag) =>
+    const initialBatch = initialFlags.map((flag) =>
       generateQuestion(flag, FLAGS_DATASET, Math.random)
     );
 
@@ -898,17 +591,104 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
     setStreak(0);
     setMaxRoundStreak(0);
     setStrikes(0);
+    setHullRepairedThisRun(false);
+    setUsedRegionClue(false);
+    setUsedLayoutClue(false);
     setHistory([]);
     setIsRevealed(false);
     setSelectedAnswer(null);
     setGameOver(false);
     setShowConfetti(false);
+    setNewlyDiscoveredCount(0);
     totalGameTimeRef.current = 0;
     setMode('infinite');
-  };
 
-  // Start Challenge Game
-  const startChallenge = (decoded) => {
+    trackGameStart('flagship', 'infinite');
+  }, []);
+
+  // Start Infinite Sea Patrol (with Rewarded Ad option + Hook-Then-Cadence Interstitial)
+  const startInfiniteGame = useCallback(() => {
+    soundEngine.playTap();
+
+    const startWithOptionalInterstitial = () => {
+      if (infiniteRunsCompletedRef.current > 0) {
+        const evaluation = evaluateWarpCheckpointEligibility(
+          interstitialSchedulerRef.current,
+          {
+            now: Date.now(),
+            mode: 'infinite',
+            isFirstSession: isFirstSessionRef.current,
+            isPassHolder,
+            isStandalone,
+            h5Enabled: h5Active,
+            sectorsCleared: infiniteRunsCompletedRef.current * 4,
+            attemptsOnClearedSector: 1,
+          }
+        );
+        interstitialSchedulerRef.current = evaluation.nextState;
+        if (evaluation.eligible) {
+          showInterstitialAd({
+            name: 'flagship_patrol_break',
+            type: 'next',
+            isPassHolder,
+            isStandalone,
+            onDone: () => {
+              beginInfiniteSession();
+            },
+          });
+          return;
+        }
+      }
+      beginInfiniteSession();
+    };
+
+    const check = canPlayInfiniteMode('flagship', isPassHolder);
+    if (!check.allowed) {
+      if (h5Active) {
+        setShowInfiniteGateModal(true);
+        return;
+      }
+      openPassModal(
+        'plans',
+        "You've used today's free Infinite Sea Patrol. Unlock unlimited patrols, past archives & ad-free play with the Arcade Pass."
+      );
+      return;
+    }
+
+    incrementDailyInfinitePlays('flagship');
+    startWithOptionalInterstitial();
+  }, [isPassHolder, isStandalone, h5Active, openPassModal, beginInfiniteSession]);
+
+  const handleWatchAdForInfinite = useCallback(() => {
+    setShowInfiniteGateModal(false);
+    showRewardedAd({
+      name: 'flagship_extra_patrol',
+      isPassHolder,
+      isStandalone,
+      onReward: () => {
+        grantRewardedInfinitePlay('flagship');
+        interstitialSchedulerRef.current.lastRewardedAt = Date.now();
+        incrementDailyInfinitePlays('flagship');
+        trackMonetizationEvent('flagship_infinite_rewarded', { source: 'rewarded_ad' });
+        beginInfiniteSession();
+      },
+      onUnavailable: () => {
+        openPassModal(
+          'plans',
+          'Unlock unlimited Infinite Sea Patrols & ad-free play with the Minty Arcade Pass.'
+        );
+      },
+    });
+  }, [isPassHolder, isStandalone, beginInfiniteSession, openPassModal]);
+
+  // Start 1v1 Head-to-Head Challenge on exact challenger seed
+  const startChallenge = useCallback((decoded) => {
+    if (!decoded) return;
+    soundEngine.playTap();
+    activeSeedRef.current = decoded.seed;
+    setActiveDateKey(null);
+    setIsPracticeReplay(false);
+
     const prng = createPRNG(decoded.seed);
     const roundQuestions = generateGameRound(DAILY_ROUNDS, FLAGS_DATASET, prng);
 
@@ -917,96 +697,162 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
     setTotalScore(0);
     setStreak(0);
     setMaxRoundStreak(0);
+    setStrikes(0);
+    setHullRepairedThisRun(false);
+    setUsedRegionClue(false);
+    setUsedLayoutClue(false);
     setHistory([]);
     setIsRevealed(false);
     setSelectedAnswer(null);
     setGameOver(false);
     setShowConfetti(false);
+    setNewlyDiscoveredCount(0);
     totalGameTimeRef.current = 0;
     setMode('challenge');
-  };
 
-  // Social Share
-  const handleShare = async () => {
+    trackGameStart('flagship', 'challenge');
+  }, []);
+
+  // Keyboard shortcuts (1-4 pick, R region clue, L layout clue, A color labels, Enter/Space next)
+  useEffect(() => {
+    if (mode === 'menu' || gameOver || showArchive || showCodex || showInfiniteGateModal) {
+      return;
+    }
+    const onKeyDown = (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (!isRevealed) {
+        const q = questions[currentIndex];
+        if (!q) return;
+        if (e.key >= '1' && e.key <= '4') {
+          const idx = Number(e.key) - 1;
+          if (q.options[idx]) {
+            e.preventDefault();
+            soundEngine.playTap();
+            handleChoice(q.options[idx]);
+          }
+        } else if (e.key.toLowerCase() === 'r') {
+          e.preventDefault();
+          handleUseRegionClue();
+        } else if (e.key.toLowerCase() === 'l') {
+          e.preventDefault();
+          handleUseLayoutClue();
+        } else if (e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          handleToggleColorLabels();
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleNextRound();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    mode,
+    gameOver,
+    showArchive,
+    showCodex,
+    showInfiniteGateModal,
+    isRevealed,
+    questions,
+    currentIndex,
+    handleChoice,
+    handleUseRegionClue,
+    handleUseLayoutClue,
+    handleToggleColorLabels,
+    handleNextRound,
+  ]);
+
+  // Share active run (or saved daily dispatch from menu) with exact seed
+  const handleShare = async (dispatchOverride = null) => {
     soundEngine.playTap();
-    const correctCount = history.filter((h) => h.correct).length;
-    const totalCount = mode === 'infinite' ? history.length : (questions.length || 5);
-    const rating = getRating();
-    const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
-    const seed = mode === 'daily' ? getDailySeed() : Math.floor(Math.random() * 999999) + 1;
-    const challenge = encodeChallenge('flagship', seed, totalScore, totalGameTimeRef.current);
+    const src = dispatchOverride || {
+      mode,
+      voyageNumber: getVoyageNumber(activeDateKey || todayKey),
+      totalScore,
+      totalTime: totalGameTimeRef.current,
+      history,
+      seed: activeSeedRef.current,
+    };
+
+    const shareMode = dispatchOverride ? 'daily' : src.mode;
+    const correctCount = src.history.filter((h) => h.correct).length;
+    const totalCount =
+      shareMode === 'infinite' ? src.history.length : Math.max(DAILY_ROUNDS, src.history.length);
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://minty.red';
+    const challenge = encodeChallenge('flagship', src.seed, src.totalScore, src.totalTime);
     const challengeUrl = `${origin}/flagship?c=${challenge}`;
 
-    const emojiBlocks = history.map((h) => (h.correct ? '🟩' : '🟥')).join(' ');
-
-    const lines = [];
-    if (mode === 'infinite') {
-      lines.push('⚓ FLAGSHIP // Infinite High Seas Patrol ⚓');
-      lines.push(`Rank: ${rating.title} (${correctCount} Flags Spotted • ${totalScore.toLocaleString()} pts)`);
-      lines.push(emojiBlocks);
-    } else {
-      lines.push('⚓ FLAGSHIP // Naval Signal Dispatch ⚓');
-      lines.push(`Rank: ${rating.title} • Speed: ${totalGameTimeRef.current.toFixed(1)}s`);
-      lines.push(emojiBlocks);
-      if (stats.currentStreak > 1 && mode === 'daily') {
-        lines.push(`🔥 ${stats.currentStreak} Day Streak`);
-      }
-    }
-
-    lines.push(`Can you beat my patrol? 👉 ${challengeUrl}`);
-    const text = lines.join('\n');
+    const text = formatFlagshipShareText({
+      mode: shareMode,
+      voyageNumber: src.voyageNumber,
+      totalScore: src.totalScore,
+      totalTime: src.totalTime,
+      streak: stats.currentStreak,
+      history: src.history,
+      challengeUrl,
+    });
 
     const res = await shareResult({
       gameTitle: 'Flagship',
       score: correctCount,
       total: totalCount,
-      timeSeconds: totalGameTimeRef.current,
+      timeSeconds: src.totalTime,
       streak: stats.currentStreak,
-      history,
+      history: src.history,
       challengeCode: challenge,
       customText: text,
     });
 
     if (res.success || res.method === 'clipboard') {
-      setCopyToast('Admiralty dispatch copied to clipboard!');
-      setTimeout(() => setCopyToast(null), 2500);
+      showToast('Admiralty dispatch copied to clipboard!');
     }
   };
 
-  // Create 1v1 Challenge
+  // Create exact-seed 1v1 Challenge link (friends play the exact same 5 flags)
   const handleCreateChallenge = async () => {
     soundEngine.playTap();
-    const seed = Math.floor(Math.random() * 999999) + 1;
+    const seed = activeSeedRef.current || getDailySeed(activeDateKey || todayKey);
     const code = encodeChallenge('flagship', seed, totalScore, totalGameTimeRef.current);
-    const url = `${window.location.origin}/flagship?c=${code}`;
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://minty.red';
+    const url = `${origin}/flagship?c=${code}`;
 
-    const copied = await copyShareText(`⚓ I scored ${totalScore} pts in Flagship! Can you out-signal me? 👉 ${url}`);
+    trackShare('flagship', 'challenge_link', totalScore);
+    const copied = await copyShareText(
+      `⚓ I scored ${totalScore.toLocaleString()} pts in Flagship! Can you beat my exact 5 flags? 👉 ${url}`
+    );
     if (copied) {
-      setCopyToast('Admiralty challenge link copied to clipboard!');
-      setTimeout(() => setCopyToast(null), 2500);
+      showToast('1v1 challenge link copied (same 5 flags)!');
     }
   };
 
   const currentQ = questions[currentIndex];
+  const currentVoyageNum = getVoyageNumber(activeDateKey || todayKey);
+  const currentCluePenalty =
+    (usedRegionClue ? CLUE_COSTS.region : 0) + (usedLayoutClue ? CLUE_COSTS.layout : 0);
 
-  // Rating Tier (Maritime Honors)
-  const getRating = () => {
-    const correctCount = history.filter((h) => h.correct).length;
-    if (mode === 'infinite') {
-      if (correctCount >= 25) return { title: 'Fleet Admiral', subtitle: 'Perfect Performance', color: 'text-amber-400' };
-      if (correctCount >= 15) return { title: 'Commodore', subtitle: 'Master Signalman', color: 'text-emerald-400' };
-      if (correctCount >= 10) return { title: 'Navigator', subtitle: 'Palette Adept', color: 'text-sky-400' };
-      if (correctCount >= 5) return { title: 'Helmsman', subtitle: 'Color Scout', color: 'text-indigo-400' };
-      return { title: 'Deckhand', subtitle: 'Flag Cadet', color: 'text-slate-400' };
-    }
-    const total = questions.length || 5;
-    const ratio = correctCount / total;
-    if (ratio === 1) return { title: 'Fleet Admiral', subtitle: 'Perfect Performance', color: 'text-amber-400' };
-    if (ratio >= 0.8) return { title: 'Commodore', subtitle: 'Master Signalman', color: 'text-emerald-400' };
-    if (ratio >= 0.6) return { title: 'Navigator', subtitle: 'Palette Adept', color: 'text-sky-400' };
-    if (ratio >= 0.4) return { title: 'Helmsman', subtitle: 'Color Scout', color: 'text-indigo-400' };
-    return { title: 'Deckhand', subtitle: 'Flag Cadet', color: 'text-slate-400' };
-  };
+  const rating = getFlagshipRating({
+    mode,
+    correctCount: history.filter((h) => h.correct).length,
+    totalCount: mode === 'infinite' ? history.length : questions.length || DAILY_ROUNDS,
+  });
+
+  const canOfferRepairHull =
+    mode === 'infinite' &&
+    isRevealed &&
+    strikes >= INFINITE_MAX_STRIKES &&
+    !hullRepairedThisRun &&
+    h5Active &&
+    history.filter((h) => h.correct).length >= 3;
 
   return (
     <GameContainer
@@ -1015,499 +861,811 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
       streak={stats.currentStreak}
       onHome={onHome}
       showConfetti={showConfetti}
+      desktopRailGame={isStandalone ? null : 'flagship'}
       className="bg-[#040810] selection:bg-amber-500 selection:text-black"
       viewboxClassName="font-naval"
     >
       {/* ============================================================ */}
       {/* --- MENU SCREEN: COMMANDER'S BRIDGE TERMINAL --- */}
       {/* ============================================================ */}
-        {mode === 'menu' && (
-          <div className="w-full space-y-4 sm:space-y-5 text-center animate-in fade-in duration-300 my-auto py-2">
-            {/* Hero Brass Compass Emblem */}
-            <div className="relative mx-auto w-24 h-24 rounded-3xl p-1 shadow-2xl shadow-amber-600/20"
+      {mode === 'menu' && (
+        <div className="w-full space-y-3.5 sm:space-y-4 text-center animate-in fade-in duration-300 my-auto py-1">
+          {/* Compact Hero Emblem & Pitch */}
+          <div className="flex flex-col items-center">
+            <div
+              className="relative mx-auto w-20 h-20 rounded-3xl p-1 shadow-2xl shadow-amber-600/20"
               style={{
-                background: 'linear-gradient(135deg, #78350f 0%, #d97706 40%, #92400e 70%, #451a03 100%)',
+                background:
+                  'linear-gradient(135deg, #78350f 0%, #d97706 40%, #92400e 70%, #451a03 100%)',
                 boxShadow: '0 8px 24px rgba(0,0,0,0.8), inset 0 1px 2px rgba(255,255,255,0.4)',
               }}
             >
-              <div className="w-full h-full bg-[#060c16] rounded-2xl flex flex-col items-center justify-center border border-amber-400/40 relative overflow-hidden">
-                <ShipWheel className="w-10 h-10 text-amber-400 animate-spin" 
-                  style={{ animationDuration: '20s' }} 
+              <div className="w-full h-full bg-[#060c16] rounded-2xl flex items-center justify-center border border-amber-400/40">
+                <ShipWheel
+                  className="w-9 h-9 text-amber-400 animate-spin"
+                  style={{ animationDuration: '24s' }}
                 />
               </div>
             </div>
 
-            <div>
-              <div className="text-[9px] font-mono-code text-amber-400 uppercase tracking-widest font-bold">
-                Flag Identification
+            <div className="mt-2.5">
+              <div className="text-[10px] font-mono-code text-amber-400 uppercase tracking-widest font-bold">
+                Voyage #{todayVoyageNumber} • {FLAGS_DATASET.length} Nations
               </div>
-              <h1 className="text-2xl font-black text-white uppercase tracking-wider mt-1">
+              <h1 className="text-2xl font-black text-white uppercase tracking-wider mt-0.5">
                 Flagship
               </h1>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto mt-1.5 font-sans leading-relaxed">
-                You're a crew member peering through your eyeglass at approaching vessels. Identify their flags by their <span className="text-amber-400">color proportions</span> before boiler steam pressure vents.
+              <p className="text-xs text-slate-300 max-w-xs mx-auto mt-1 font-sans leading-snug">
+                Identify national flags by their{' '}<br />
+                <span className="text-amber-400 font-semibold">color proportions</span> before
+                time runs out.
               </p>
             </div>
+          </div>
 
-            {/* 1v1 Challenge Banner if launched via link */}
-            {challengeData && (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-left font-sans">
-                <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase font-naval">
-                  <Swords className="w-4 h-4" />
-                  Head-to-Head 1v1 Naval Challenge
+          {/* 1v1 Head-to-Head Challenge Briefing Card */}
+          {challengeData && (
+            <div className="p-3.5 rounded-2xl bg-indigo-500/15 border border-indigo-400/50 text-left font-sans space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-indigo-300 font-bold text-xs uppercase font-naval">
+                  <Swords className="w-4 h-4 text-amber-400" />
+                  1v1 Admiralty Challenge
                 </div>
-                <p className="text-xs text-slate-300 mt-1">
-                  Challenger set an admiralty score of{' '}
-                  <span className="font-bold text-white">{challengeData.challengerScore} pts</span> in{' '}
-                  <span className="font-bold text-white">{challengeData.challengerTime}s</span>!
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setChallengeData(null)}
+                  className="text-slate-400 hover:text-white p-0.5"
+                  aria-label="Dismiss challenge"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
-            )}
-
-            {/* Action Launch Buttons */}
-            <div className="space-y-3 pt-1">
+              <p className="text-xs text-slate-200 leading-snug">
+                Challenger scored{' '}
+                <span className="font-bold text-white">
+                  {Number(challengeData.challengerScore || 0).toLocaleString()} pts
+                </span>{' '}
+                in <span className="font-bold text-amber-300">{challengeData.challengerTime}s</span>.
+                Same 5 flags — ready to beat them?
+              </p>
               <button
-                onClick={startDailyGame}
+                type="button"
+                onClick={() => startChallenge(challengeData)}
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+              >
+                <Swords className="w-4 h-4" />
+                Accept 1v1 Challenge
+              </button>
+            </div>
+          )}
+
+          {/* Primary Launch Area */}
+          <div className="space-y-2.5">
+            {savedDailyDispatch ? (
+              /* Sealed Official Daily Dispatch Card */
+              <div className="p-3.5 rounded-2xl bg-[#08121f] border-2 border-amber-500/50 text-left space-y-2.5 shadow-xl">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="text-xs font-black text-white uppercase tracking-wider">
+                      Voyage #{savedDailyDispatch.voyageNumber} Sealed
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono-code text-amber-300 font-bold">
+                    {savedDailyDispatch.correctCount}/{savedDailyDispatch.totalCount || DAILY_ROUNDS} •{' '}
+                    {savedDailyDispatch.totalScore.toLocaleString()} PTS
+                  </span>
+                </div>
+
+                <YardarmRigging
+                  totalRounds={DAILY_ROUNDS}
+                  currentIndex={DAILY_ROUNDS}
+                  history={savedDailyDispatch.history || []}
+                  compact
+                />
+
+                <div className="flex items-center justify-between text-[10px] font-mono-code text-slate-400 pt-0.5">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-sky-400" />
+                    Next Voyage #{todayVoyageNumber + 1} in{' '}
+                    <strong className="text-sky-300">{countdown.formatted}</strong>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleShare(savedDailyDispatch)}
+                    className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Share Result
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startDailyGame(null, { practice: true })}
+                    className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all font-sans"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                    Practice Replay
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Fresh Daily Voyage Launch CTA */
+              <button
+                type="button"
+                onClick={() => startDailyGame(null)}
                 className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs tracking-wider shadow-lg shadow-amber-600/30 active:scale-[0.98] transition-all flex items-center justify-between"
               >
                 <div className="flex items-center gap-2.5 text-left">
-                  <Anchor className="w-5 h-5 text-slate-950" />
+                  <Anchor className="w-5 h-5 text-slate-950 shrink-0" />
                   <div>
-                    <div className="text-sm font-black leading-none">DAILY VOYAGE</div>
-                    <div className="text-[10px] text-amber-950/80 font-mono-code font-bold mt-0.5">
-                      {stats.todayCompleted ? 'Completed Today • Replay Voyage' : '5 Seeded Global Signals • Global Honor Roll'}
+                    <div className="text-sm font-black leading-none">
+                      DAILY VOYAGE #{todayVoyageNumber}
+                    </div>
+                    <div className="text-[10px] text-amber-950/85 font-mono-code font-bold mt-0.5">
+                      5 Escalating Flags • Iconic → Boss
                     </div>
                   </div>
                 </div>
-                <Play className="w-4 h-4 fill-slate-950 text-slate-950" />
+                <Play className="w-4 h-4 fill-slate-950 text-slate-950 shrink-0" />
               </button>
+            )}
 
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-mono-code text-slate-400">Past Daily Voyages</span>
-                <button
-                  type="button"
-                  onClick={() => setShowArchive(true)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-amber-500/40 text-amber-300 text-[10px] font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm"
-                >
-                  <Calendar className="w-3 h-3 text-amber-400" />
-                  <span>Voyage Archive</span>
-                </button>
+            {/* Infinite Sea Patrol CTA */}
+            <button
+              type="button"
+              onClick={startInfiniteGame}
+              className="w-full py-3 px-4 rounded-2xl bg-[#08121f] hover:bg-[#0c1a2d] border-2 border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-2.5 text-left">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <InfinityIcon className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-amber-200 leading-none">
+                    INFINITE SEA PATROL
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono-code mt-0.5">
+                    {isPassHolder
+                      ? 'Endless Flags • Unlimited Pass'
+                      : infiniteCheck.allowed
+                      ? 'Endless Flags • 1 Free Daily Patrol'
+                      : h5Active
+                      ? 'Watch Short Ad for +1 Patrol'
+                      : '3 Fouls Allowed • Pass Unlocks Unlimited'}
+                  </div>
+                </div>
               </div>
+              <ArrowRight className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            </button>
+
+            {/* Utility Row: Past Voyages Archive + Flag Codex */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playTap();
+                  setShowArchive(true);
+                }}
+                className="py-2.5 px-3 rounded-xl bg-[#07111e] border border-amber-900/50 hover:border-amber-500/50 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] font-sans"
+              >
+                <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                <span>Voyage Archive</span>
+              </button>
 
               <button
-                onClick={startInfiniteGame}
-                className="w-full py-3.5 px-4 rounded-2xl bg-[#08121f] hover:bg-[#0c1a2d] border-2 border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-between group"
+                type="button"
+                onClick={() => {
+                  soundEngine.playTap();
+                  setShowCodex(true);
+                }}
+                className="py-2.5 px-3 rounded-xl bg-[#07111e] border border-amber-900/50 hover:border-amber-500/50 text-sky-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] font-sans"
               >
-                <div className="flex items-center gap-2.5 text-left">
-                  <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-                    <InfinityIcon className="w-5 h-5 text-amber-400" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-bold text-amber-200 leading-none">INFINITE SEA PATROL</div>
-                    <div className="text-[10px] text-slate-400 font-mono-code mt-0.5">
-                      Endless Flags • 3 Mistakes Allowed
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform" />
+                <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                <span>
+                  Codex {discoveredFlagIds.length}/{FLAGS_DATASET.length}
+                </span>
               </button>
             </div>
+          </div>
 
-            {/* Quick Stats Grid */}
-            <div className="grid grid-cols-3 gap-2.5 pt-1 font-mono-code">
-              <div className="p-2.5 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
-                <div className="text-[9px] text-slate-400 uppercase font-semibold">HIGH SCORE</div>
-                <div className="text-base font-black text-white">{stats.highScore || 0}</div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
-                <div className="text-[9px] text-slate-400 uppercase font-semibold">STREAK</div>
-                <div className="text-base font-black text-amber-400 flex items-center justify-center gap-1">
-                  <Flame className="w-3.5 h-3.5 fill-amber-400" />
-                  {stats.currentStreak || 0}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
-                <div className="text-[9px] text-slate-400 uppercase font-semibold">PATROLS</div>
-                <div className="text-base font-black text-sky-400">{stats.gamesPlayed || 0}</div>
+          {/* Quick Stats Grid */}
+          <div className="grid grid-cols-3 gap-2 font-mono-code">
+            <div className="p-2 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
+              <div className="text-[9px] text-slate-400 uppercase font-semibold">HIGH SCORE</div>
+              <div className="text-base font-black text-white">
+                {(stats.highScore || 0).toLocaleString()}
               </div>
             </div>
-
-            {/* Menu Ad Banner */}
-            <div className="pt-2">
-              <AdBanner game="flagship" onSelectGame={onSelectGame} />
+            <div className="p-2 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
+              <div className="text-[9px] text-slate-400 uppercase font-semibold">STREAK</div>
+              <div className="text-base font-black text-amber-400 flex items-center justify-center gap-1">
+                <Flame className="w-3.5 h-3.5 fill-amber-400" />
+                {stats.currentStreak || 0}
+              </div>
+            </div>
+            <div className="p-2 rounded-xl bg-[#07111e] border border-amber-900/40 text-center">
+              <div className="text-[9px] text-slate-400 uppercase font-semibold">PATROLS</div>
+              <div className="text-base font-black text-sky-400">{stats.gamesPlayed || 0}</div>
             </div>
           </div>
-        )}
 
-        {/* ============================================================ */}
-        {/* --- ACTIVE GAMEPLAY SCREEN --- */}
-        {/* ============================================================ */}
-        {mode !== 'menu' && !gameOver && currentQ && (
-          <div className="w-full space-y-3 animate-in fade-in duration-200">
-            {/* Top Bar HUD: Station Counter, Style Toggle & Score */}
-            <div className="w-full flex items-center justify-between text-xs py-1 px-1">
+          {/* Menu Ad Banner */}
+          <div className="pt-0.5">
+            <AdBanner game="flagship" onSelectGame={onSelectGame} />
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* --- ACTIVE GAMEPLAY SCREEN (HERO-FIRST MOBILE LAYOUT) --- */}
+      {/* ============================================================ */}
+      {mode !== 'menu' && !gameOver && currentQ && (
+        <div className="w-full space-y-2.5 animate-in fade-in duration-200">
+          {/* 1. Compact Combined Masthead Bridge Telemetry (~72px) */}
+          <div className="w-full bg-[#08121f] border border-amber-900/60 rounded-2xl p-2.5 shadow-xl space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-mono-code">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-bold tracking-wider text-amber-300 text-xs sm:text-sm uppercase font-mono-code whitespace-nowrap">
+                <span className="font-bold text-amber-300 uppercase whitespace-nowrap">
                   {mode === 'infinite'
-                    ? `STATION ${currentIndex + 1}`
-                    : `STATION ${currentIndex + 1}/${questions.length}`}
+                    ? `PATROL #${currentIndex + 1}`
+                    : mode === 'challenge'
+                    ? `1v1 • ${currentIndex + 1}/${questions.length}`
+                    : `VOYAGE #${currentVoyageNum} • ${currentIndex + 1}/${questions.length}`}
                 </span>
+
+                {/* Difficulty Tier Pill */}
+                <span
+                  className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold shrink-0 ${
+                    getDifficultyTierMeta(currentQ.target.tier).badgeClass
+                  }`}
+                >
+                  {getDifficultyTierMeta(currentQ.target.tier).short}
+                </span>
+
                 {mode === 'infinite' && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-slate-900/90 border border-amber-900/60 text-[9px] font-mono-code flex items-center gap-1 shrink-0">
-                    <span className="text-slate-400">FOULS:</span>
-                    <span className="flex items-center gap-0.5">
-                      {[0, 1, 2].map((i) => (
-                        <span
-                          key={i}
-                          className={`font-bold ${
-                            i < strikes ? 'text-rose-400' : 'text-slate-600'
-                          }`}
-                        >
-                          ✕
-                        </span>
-                      ))}
-                    </span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[9px] flex items-center gap-0.5 shrink-0">
+                    {[0, 1, 2].map((i) => (
+                      <span
+                        key={i}
+                        className={`font-bold ${i < strikes ? 'text-rose-400' : 'text-slate-600'}`}
+                      >
+                        ✕
+                      </span>
+                    ))}
                   </span>
                 )}
+
                 {streak >= 2 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[9px] font-mono-code font-bold flex items-center gap-1 shrink-0 animate-pulse">
-                    <Flame className="w-3 h-3 fill-amber-400" />
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[9px] font-bold flex items-center gap-0.5 shrink-0">
+                    <Flame className="w-2.5 h-2.5 fill-amber-400" />
                     {streak}x
                   </span>
                 )}
               </div>
 
               <div className="text-right shrink-0">
-                <span className="text-[10px] text-slate-400 uppercase font-mono-code">HONORS: </span>
-                <span className="text-sm font-black text-amber-400 font-mono-code">{totalScore}</span>
+                <span className="text-xs font-black text-amber-400">
+                  {totalScore.toLocaleString()}
+                </span>
+                <span className="text-[9px] text-slate-400 ml-1">PTS</span>
               </div>
             </div>
 
-            {/* Upper Rigging & Engine Console (Yardarm & Steam Tube) with Modal Overlay */}
-            <div className="relative w-full space-y-3">
-              {/* 1. Rigged Yardarm Spar (Signal Pennants String) */}
-              <YardarmRigging
-                totalRounds={questions.length}
-                currentIndex={currentIndex}
-                history={history}
-                isInfinite={mode === 'infinite'}
-                strikes={strikes}
-              />
+            <YardarmRigging
+              totalRounds={questions.length}
+              currentIndex={currentIndex}
+              history={history}
+              isInfinite={mode === 'infinite'}
+              strikes={strikes}
+              compact
+            />
 
-              {/* 2. Bourdon Glass Steam Tube (Countdown Timer) */}
-              <BourdonSteamTube timeLeft={timeLeft} maxTime={ROUND_TIME_SECONDS} />
-
-              {/* Hidden preload element for current target so it displays instantly on reveal */}
-              {currentQ?.target && (
-                <div className="hidden" aria-hidden="true">
-                  <img
-                    src={currentQ.target.image || `/images/flags/${currentQ.target.id}.svg`}
-                    alt=""
-                    loading="eager"
-                    decoding="sync"
-                  />
-                </div>
-              )}
-
-              {/* Reveal Modal: Absolutely positioned on top of the masthead and steam tube */}
-              {isRevealed && (
-                <div className="absolute inset-0 z-30 rounded-2xl bg-[#060c16]/95 backdrop-blur-md border-2 border-amber-400 shadow-2xl p-2.5 sm:p-3.5 sm:pb-5 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-                  {/* Subtle brass corner accents */}
-                  <div className="absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t-2 border-l-2 border-amber-400/80 pointer-events-none" />
-                  <div className="absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t-2 border-r-2 border-amber-400/80 pointer-events-none" />
-                  <div className="absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b-2 border-l-2 border-amber-400/80 pointer-events-none" />
-                  <div className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b-2 border-r-2 border-amber-400/80 pointer-events-none" />
-
-                  {/* Top Left: Verification Status */}
-                  <div className="w-full flex justify-start pt-2">
-                    <div className="flex items-center gap-1.5">
-                      {selectedAnswer && selectedAnswer.id === currentQ.target.id ? (
-                        <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span>Correct!</span>
-                            <span className="text-[10px] text-amber-300 font-mono-code font-normal hidden sm:inline">
-                              +{roundDeltaScore} PTS
-                            </span>
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold text-rose-400 flex items-center gap-1">
-                          <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          <span>{selectedAnswer ? 'Incorrect' : 'Loss of Pressure'}</span>
-                          {mode === 'infinite' && (
-                            <span className="text-[10px] text-rose-300 font-mono-code font-bold ml-1">
-                              • Foul {strikes}/{INFINITE_MAX_STRIKES}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Middle: Flag Graphic & Country Intelligence */}
-                  <div className="flex items-center gap-3 w-full">
-                    {/* Horizontal Sovereign Ensign Flag */}
-                    <FlagGraphic flag={currentQ.target} />
-
-                    {/* Country Name & Trivia */}
-                    <div className="flex-1 min-w-0">
-                      <div className="text-base sm:text-lg font-black text-white uppercase tracking-wider truncate">
-                        {currentQ.target.country}
-                      </div>
-                      <p className="text-[10px] text-slate-300 italic leading-snug font-sans pt-0.5">
-                        {currentQ.target.trivia}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Bottom: Advance Buttons */}
-                  <div className="space-y-1.5 w-full">
-                    <button
-                      onClick={handleNextRound}
-                      className="w-full py-2 sm:py-3 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.99] shadow-lg shadow-amber-500/25 font-mono-code"
-                    >
-                      <span>
-                        {mode === 'infinite' && strikes >= INFINITE_MAX_STRIKES
-                          ? 'SEAL DISPATCH & VIEW LOGBOOK'
-                          : mode === 'daily' && currentIndex + 1 >= questions.length
-                          ? 'CONCLUDE VOYAGE & VIEW LOGBOOK'
-                          : 'NEXT VESSEL'}
-                      </span>
-                      <ArrowRight className="w-4 h-4 text-slate-950 stroke-[2.5]" />
-                    </button>
-
-                    {mode === 'infinite' && strikes < INFINITE_MAX_STRIKES && currentIndex > 0 && (
-                      <button
-                        onClick={finishGame}
-                        className="w-full py-0.5 text-center text-[10px] text-slate-400 hover:text-amber-300 font-mono-code transition-colors"
-                      >
-                        Conclude Voyage Early & Bank Honors ({totalScore} pts)
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* 3. Central Arena: Eyeglass Lens (Left, always circular & never replaced) & Four Telegraph Keys (Right) */}
-            <div className="flex gap-2 sm:gap-2.5 items-stretch w-full min-h-[148px] sm:min-h-[160px]">
-              {/* Left Column: Eyeglass View (Proportional Color Pie Chart - Always circular & visible) */}
-              <div className="w-28 sm:w-32 md:w-36 shrink-0 rounded-2xl bg-[#060c16] border-2 border-amber-900/60 p-1.5 sm:p-2 shadow-2xl flex flex-col items-center justify-center overflow-hidden relative">
-                <SpyglassLensDisplay target={currentQ.target} />
-              </div>
-
-              {/* Right Column: 4 Country Answer Choices on the same line */}
-              <div className="flex-1 grid grid-cols-2 gap-1.5 sm:gap-2">
-                {currentQ.options.map((option, idx) => {
-                  let btnStyle = 'bg-gradient-to-b from-[#14263e] to-[#0a1626] border-2 border-amber-500/80 text-white';
-
-                  if (isRevealed) {
-                    if (option.id === currentQ.target.id) {
-                      btnStyle = 'bg-gradient-to-b from-emerald-800 to-emerald-950 border-2 border-emerald-400 text-emerald-100 font-bold telegraph-btn-correct';
-                    } else if (selectedAnswer && selectedAnswer.id === option.id) {
-                      btnStyle = 'bg-rose-950/80 border-2 border-rose-500 text-rose-200 telegraph-btn-wrong opacity-80';
-                    } else {
-                      btnStyle = 'bg-[#060c16]/50 border-slate-800/50 text-slate-600 opacity-30';
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={option.id}
-                      disabled={isRevealed}
-                      onClick={() => {
-                        soundEngine.playTap();
-                        handleChoice(option);
-                      }}
-                      className={`telegraph-btn p-1.5 sm:p-2 rounded-xl text-left transition-all active:scale-[0.98] flex flex-col justify-between overflow-hidden ${btnStyle}`}
-                    >
-                      <div className="flex items-center justify-between w-full text-[8px] sm:text-[9px] font-mono-code text-amber-400/90 pb-0.5 border-b border-amber-900/30">
-                        <span className="font-bold flex items-center gap-1">
-                          <span>⚓</span>
-                          0{idx + 1}
-                        </span>
-                        <span className="tracking-widest font-mono-code text-[7px] sm:text-[8px] text-amber-300/60">
-                          {MORSE_KEYS[idx % MORSE_KEYS.length]}
-                        </span>
-                      </div>
-
-                      <div className="font-bold text-xs leading-tight line-clamp-2 my-auto py-1 text-slate-100">
-                        {option.country}
-                      </div>
-
-                      <div className="text-[8px] sm:text-[9px] font-mono-code text-slate-400 flex items-center justify-between min-w-0">
-                        <span className="truncate">{option.continent}</span>
-                        {isRevealed && option.id === currentQ.target.id && (
-                          <Check className="w-3 h-3 text-emerald-400 stroke-[3] shrink-0 ml-1" />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Gameplay Bottom Ad Banner */}
-            <div className="pt-1">
-              <AdBanner game="flagship" onSelectGame={onSelectGame} />
-            </div>
+            <BourdonSteamStrip
+              timeLeft={timeLeft}
+              maxTime={ROUND_TIME_SECONDS}
+              cluePenalty={currentCluePenalty}
+            />
           </div>
-        )}
 
-        {/* ============================================================ */}
-        {/* --- GAME OVER SUMMARY SCREEN: ADMIRALTY VOYAGE LOGBOOK --- */}
-        {/* ============================================================ */}
-        {gameOver && (
-          <div className="w-full space-y-4 sm:space-y-5 text-center animate-in zoom-in-95 duration-300 py-2">
-            {/* Header Title */}
-            <div className="space-y-1">
-              <span className="text-[9px] uppercase font-mono-code font-bold tracking-widest text-amber-400">
-                Voyage Concluded • Dispatch Sealed
-              </span>
-              <p className={`text-sm font-bold tracking-wide text-white`}>
-                Rating:
-              </p>
-              <h2 className={`text-3xl font-black ${getRating().color} uppercase tracking-wider`}>
-                {getRating().title}
-              </h2>
-              <p className={`text-sm ${getRating().color} uppercase tracking-wider`}>
-                {getRating().subtitle}
-              </p>
-            </div>
+          {/* Hidden eager preload for current flag */}
+          <div className="hidden" aria-hidden="true">
+            <img
+              src={currentQ.target.image || `/images/flags/${currentQ.target.id}.svg`}
+              alt=""
+              loading="eager"
+              decoding="sync"
+            />
+          </div>
 
-            {/* Score & Telemetry Certificate Card */}
-            <div className="p-4 rounded-3xl bg-[#07111e] border-2 border-amber-900/60 space-y-3.5 shadow-2xl text-left">
-              <div className="grid grid-cols-2 gap-3 pb-2 border-b border-amber-900/40 divide-x divide-amber-900/40">
-                <div>
-                  <div className="text-[9px] uppercase font-mono-code text-slate-400 font-semibold">
-                    TOTAL HONORS
-                  </div>
-                  <div className="text-2xl font-black text-white font-mono-code">{totalScore} <span className="text-xs text-amber-400 font-normal">PTS</span></div>
-                </div>
-                <div className="pl-3">
-                  <div className="text-[9px] uppercase font-mono-code text-slate-400 font-semibold">
-                    FLAGS IDENTIFIED
-                  </div>
-                  <div className="text-2xl font-black text-emerald-400 font-mono-code">
-                    {history.filter((h) => h.correct).length} {mode === 'infinite' ? `/ ${history.length}` : `/ ${questions.length}`}
-                  </div>
-                </div>
+          {/* 2. Centered Hero Stage: Spyglass Optical Signal OR Non-Clipping Vessel Reveal */}
+          {!isRevealed ? (
+            <div className="w-full rounded-2xl bg-[#07111e] border-2 border-amber-900/60 p-3 shadow-2xl space-y-2.5 relative">
+              {/* Top Utility Bar: Status + Zero-Penalty Color Labels Accessibility Toggle */}
+              <div className="flex items-center justify-between text-[10px] font-mono-code">
+                <span className="text-amber-300/90 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                  <Anchor className="w-3 h-3 text-amber-400" />
+                  <span>Spyglass Signal</span>
+                  {isPracticeReplay && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[8px]">
+                      PRACTICE
+                    </span>
+                  )}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleToggleColorLabels}
+                  title="Toggle colorblind-friendly color names & percentages (no point penalty)"
+                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-sans font-semibold flex items-center gap-1 transition-colors ${
+                    showColorLabels
+                      ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
+                      : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-amber-500/50'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>{showColorLabels ? 'Labels On' : 'Color Labels'}</span>
+                </button>
               </div>
 
-              {/* Time, Speed & Streak Telemetry */}
-              <div className="flex items-center justify-between text-xs font-mono-code text-slate-400">
-                <div>
-                  Voyage: <span className="font-bold text-white">{totalGameTimeRef.current.toFixed(1)}s</span>
-                </div>
-                <div>
-                  Avg Reaction:{' '}
-                  <span className="font-bold text-sky-400">
-                    {(totalGameTimeRef.current / (history.length || 1)).toFixed(2)}s
-                  </span>
-                </div>
-                <div>
-                  Streak: <span className="font-bold text-amber-400">{maxRoundStreak}🔥</span>
-                </div>
-              </div>
-
-              {/* Completed Masthead Yardarm Summary */}
-              <div className="pt-1">
-                <YardarmRigging
-                  totalRounds={questions.length}
-                  currentIndex={questions.length}
-                  history={history}
-                  isInfinite={mode === 'infinite'}
-                  strikes={strikes}
+              {/* Hero Enlarged Concentric Spyglass Lens */}
+              <div className="flex flex-col items-center justify-center py-0.5">
+                <SpyglassLensDisplay
+                  target={currentQ.target}
+                  sizeClass="w-36 h-36 sm:w-44 sm:h-44"
                 />
               </div>
 
-              {/* Signal Emoji Dispatch Sequence */}
-              {/* <div className="p-2 rounded-xl bg-[#040810] border border-amber-900/40 flex items-center justify-center gap-1.5 flex-wrap">
-                {history.map((h, i) => (
-                  <span key={i} className="text-base">
-                    {h.correct ? '🟩' : '🟥'}
-                  </span>
-                ))}
-              </div> */}
-
-              {/* 1v1 Challenge Comparison if playing challenge */}
-              {challengeData && (
-                <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-xs font-sans">
-                  {totalScore > challengeData.challengerScore ? (
-                    <div className="text-emerald-400 font-bold font-naval">
-                      🏆 VICTORY! You out-signaled Challenger by{' '}
-                      {totalScore - challengeData.challengerScore} pts!
-                    </div>
-                  ) : totalScore === challengeData.challengerScore ? (
-                    <div className="text-amber-400 font-bold font-naval">
-                      🤝 TIE! Both scored {totalScore} pts!
-                    </div>
-                  ) : (
-                    <div className="text-rose-400 font-bold font-naval">
-                      Challenger took the honors by {challengeData.challengerScore - totalScore} pts. Try again!
-                    </div>
-                  )}
+              {/* Optional Colorblind-Friendly Color Labels Legend (0 penalty) */}
+              {showColorLabels && (
+                <div className="animate-in fade-in duration-150">
+                  <ColorBreakdownBar target={currentQ.target} showChips compact />
                 </div>
               )}
+
+              {/* Tactical Instruments Row: Region Bearing (-200) & Layout Scan (-350) */}
+              <div className="grid grid-cols-2 gap-2 pt-0.5 font-sans">
+                {usedRegionClue ? (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/50 flex items-center justify-center gap-1.5 text-[11px] text-amber-200 font-semibold">
+                    <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate">{currentQ.target.continent}</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleUseRegionClue}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/90 hover:border-amber-500/60 text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
+                  >
+                    <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Region</span>
+                    <span className="text-[9px] font-mono-code text-amber-400/90">
+                      -{CLUE_COSTS.region}
+                    </span>
+                  </button>
+                )}
+
+                {usedLayoutClue ? (
+                  <div className="px-2 py-1 rounded-xl bg-amber-500/10 border border-amber-400/50 flex items-center justify-center gap-1.5 text-[10px] text-amber-200 font-semibold">
+                    <LayoutSilhouetteIcon layout={currentQ.target.layout} className="w-7 h-4.5" />
+                    <span className="truncate">
+                      {LAYOUT_METADATA[currentQ.target.layout]?.label || 'Ensign'}
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleUseLayoutClue}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/90 hover:border-amber-500/60 text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
+                  >
+                    <Grid2x2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Layout</span>
+                    <span className="text-[9px] font-mono-code text-amber-400/90">
+                      -{CLUE_COSTS.layout}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Non-Clipping Inline Vessel Reveal Card */
+            <div className="w-full rounded-2xl bg-[#07111e] border-2 border-amber-400/80 p-3.5 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-200">
+              {/* Verification Header */}
+              <div className="flex items-center justify-between gap-2">
+                {selectedAnswer && selectedAnswer.id === currentQ.target.id ? (
+                  <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 font-sans">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {roundDeltaTime <= FAST_SOLVE_THRESHOLD_SECONDS &&
+                      !usedRegionClue &&
+                      !usedLayoutClue
+                        ? 'Lightning Sighting!'
+                        : 'Vessel Identified!'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs font-bold text-rose-400 flex items-center gap-1.5 font-sans">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>{selectedAnswer ? 'Incorrect Signal' : 'Steam Pressure Vented'}</span>
+                  </span>
+                )}
+
+                <span className="text-[11px] font-mono-code font-bold">
+                  {roundDeltaScore > 0 ? (
+                    <span className="text-amber-300">
+                      +{roundDeltaScore} PTS • {roundDeltaTime.toFixed(1)}s
+                    </span>
+                  ) : mode === 'infinite' ? (
+                    <span className="text-rose-300">
+                      Foul {strikes}/{INFINITE_MAX_STRIKES}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">0 PTS</span>
+                  )}
+                </span>
+              </div>
+
+              {/* Flag Graphic + Country Intelligence */}
+              <div className="flex items-start gap-3">
+                <FlagGraphic flag={currentQ.target} size="md" />
+                <div className="flex-1 min-w-0 font-sans">
+                  <div className="text-base sm:text-lg font-black text-white leading-tight">
+                    {currentQ.target.country}
+                  </div>
+                  <div className="text-[10px] font-mono-code text-amber-300/90 mt-0.5">
+                    {currentQ.target.continent} •{' '}
+                    {LAYOUT_METADATA[currentQ.target.layout]?.label || 'Sovereign Ensign'}
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug mt-1">
+                    {currentQ.target.trivia}
+                  </p>
+                </div>
+              </div>
+
+              {/* Proportional Color Breakdown Bridge */}
+              <ColorBreakdownBar target={currentQ.target} showChips compact />
+
+              {/* Action Buttons (including Rewarded "Repair Hull" second chance in Infinite) */}
+              <div className="space-y-2 pt-0.5">
+                {canOfferRepairHull && (
+                  <button
+                    type="button"
+                    onClick={handleRepairHull}
+                    className="w-full py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-lg shadow-sky-500/20 font-sans"
+                  >
+                    <Wrench className="w-4 h-4" />
+                    <span>Repair Hull (-1 Foul) • Watch Short Ad</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleNextRound}
+                  className="w-full py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.99] shadow-lg shadow-amber-500/25 font-mono-code"
+                >
+                  <span>
+                    {mode === 'infinite' && strikes >= INFINITE_MAX_STRIKES
+                      ? 'SEAL DISPATCH & VIEW LOGBOOK'
+                      : mode !== 'infinite' && currentIndex + 1 >= questions.length
+                      ? 'CONCLUDE VOYAGE & VIEW LOGBOOK'
+                      : 'NEXT VESSEL'}
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-slate-950 stroke-[2.5]" />
+                </button>
+
+                {mode === 'infinite' && strikes < INFINITE_MAX_STRIKES && currentIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={finishGame}
+                    className="w-full py-0.5 text-center text-[10px] text-slate-400 hover:text-amber-300 font-mono-code transition-colors"
+                  >
+                    Conclude Patrol Early & Bank Honors ({totalScore.toLocaleString()} pts)
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Full-Width 2x2 Spacious Telegraph Answer Keys */}
+          <div className="grid grid-cols-2 gap-2 sm:gap-2.5 w-full">
+            {currentQ.options.map((option, idx) => {
+              let btnStyle =
+                'bg-gradient-to-b from-[#14263e] to-[#0a1626] border-2 border-amber-500/75 hover:border-amber-400 text-white';
+
+              if (isRevealed) {
+                if (option.id === currentQ.target.id) {
+                  btnStyle =
+                    'bg-gradient-to-b from-emerald-800 to-emerald-950 border-2 border-emerald-400 text-emerald-100 telegraph-btn-correct';
+                } else if (selectedAnswer && selectedAnswer.id === option.id) {
+                  btnStyle =
+                    'bg-rose-950/85 border-2 border-rose-500 text-rose-200 telegraph-btn-wrong opacity-85';
+                } else {
+                  btnStyle = 'bg-[#060c16]/50 border-slate-800/50 text-slate-500 opacity-35';
+                }
+              }
+
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  disabled={isRevealed}
+                  onClick={() => {
+                    soundEngine.playTap();
+                    handleChoice(option);
+                  }}
+                  className={`telegraph-btn min-h-[64px] sm:min-h-[70px] px-3 py-2.5 rounded-xl text-left transition-all active:scale-[0.98] flex flex-col justify-between relative ${btnStyle}`}
+                >
+                  <div className="flex items-center justify-between w-full text-[9px] font-mono-code text-amber-400/80">
+                    <span className="font-bold">0{idx + 1}</span>
+                    {isRevealed && option.id === currentQ.target.id ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />
+                    ) : (
+                      <span className="hidden sm:inline px-1 rounded bg-black/30 border border-amber-500/25 text-[8px] text-amber-300/75">
+                        KEY {idx + 1}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="font-sans font-bold text-xs sm:text-sm leading-tight line-clamp-2 text-slate-100 pt-1">
+                    {option.country}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Gameplay Bottom Ad Banner */}
+          <div className="pt-0.5">
+            <AdBanner game="flagship" onSelectGame={onSelectGame} />
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* --- GAME OVER SUMMARY SCREEN: ADMIRALTY VOYAGE LOGBOOK --- */}
+      {/* ============================================================ */}
+      {gameOver && (
+        <div className="w-full space-y-3.5 text-center animate-in zoom-in-95 duration-300 py-1">
+          {/* Header Title */}
+          <div className="space-y-0.5">
+            <span className="text-[10px] uppercase font-mono-code font-bold tracking-widest text-amber-400">
+              {mode === 'daily'
+                ? isPracticeReplay
+                  ? `Voyage #${currentVoyageNum} • Practice Replay`
+                  : `Daily Voyage #${currentVoyageNum} • Sealed`
+                : mode === 'challenge'
+                ? '1v1 Admiralty Dispatch • Sealed'
+                : 'Infinite Patrol • Dispatch Sealed'}
+            </span>
+            <h2 className={`text-3xl font-black ${rating.color} uppercase tracking-wider`}>
+              {rating.title}
+            </h2>
+            <p className="text-xs text-slate-300 font-sans">{rating.subtitle}</p>
+          </div>
+
+          {/* Score & Telemetry Certificate Card */}
+          <div className="p-4 rounded-3xl bg-[#07111e] border-2 border-amber-900/60 space-y-3 shadow-2xl text-left">
+            <div className="grid grid-cols-2 gap-3 pb-2.5 border-b border-amber-900/40 divide-x divide-amber-900/40">
+              <div>
+                <div className="text-[9px] uppercase font-mono-code text-slate-400 font-semibold">
+                  TOTAL HONORS
+                </div>
+                <div className="text-2xl font-black text-white font-mono-code">
+                  {totalScore.toLocaleString()}{' '}
+                  <span className="text-xs text-amber-400 font-normal">PTS</span>
+                </div>
+              </div>
+              <div className="pl-3">
+                <div className="text-[9px] uppercase font-mono-code text-slate-400 font-semibold">
+                  FLAGS IDENTIFIED
+                </div>
+                <div className="text-2xl font-black text-emerald-400 font-mono-code">
+                  {history.filter((h) => h.correct).length}
+                  <span className="text-sm text-slate-400">
+                    /{mode === 'infinite' ? history.length : questions.length}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* Share & Challenge Action Buttons */}
-            <div className="space-y-2.5">
-              {mode === 'infinite' ? (
-                <button
-                  onClick={startInfiniteGame}
-                  className="w-full py-3 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs tracking-wider shadow-lg shadow-amber-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  EMBARK ON NEW INFINITE VOYAGE
-                </button>
-              ) : (
-                <button
-                  onClick={startInfiniteGame}
-                  className="w-full py-3 px-4 rounded-2xl bg-[#07111e] hover:bg-[#0c1a2d] border border-amber-900/60 hover:border-amber-500/60 text-amber-300 font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                >
-                  <InfinityIcon className="w-4 h-4" />
-                  PLAY INFINITE SEA PATROL
-                </button>
+            {/* Time, Speed & Streak Telemetry */}
+            <div className="flex items-center justify-between text-[11px] font-mono-code text-slate-400">
+              <div>
+                Time: <span className="font-bold text-white">{totalGameTimeRef.current.toFixed(1)}s</span>
+              </div>
+              <div>
+                Avg:{' '}
+                <span className="font-bold text-sky-400">
+                  {(totalGameTimeRef.current / Math.max(1, history.length)).toFixed(2)}s
+                </span>
+              </div>
+              <div>
+                Streak: <span className="font-bold text-amber-400">{maxRoundStreak}🔥</span>
+              </div>
+            </div>
+
+            {/* Completed Yardarm Pennant Summary */}
+            <YardarmRigging
+              totalRounds={questions.length}
+              currentIndex={questions.length}
+              history={history}
+              isInfinite={mode === 'infinite'}
+              voyageNumber={mode === 'daily' ? currentVoyageNum : null}
+              strikes={strikes}
+            />
+
+            {/* Codex Progress & Daily Reset Countdown */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px] font-mono-code">
+              <button
+                type="button"
+                onClick={() => setShowCodex(true)}
+                className="inline-flex items-center gap-1.5 text-sky-300 hover:text-sky-200"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>
+                  Codex: {discoveredFlagIds.length}/{FLAGS_DATASET.length}
+                  {newlyDiscoveredCount > 0 ? ` (+${newlyDiscoveredCount} new!)` : ''}
+                </span>
+              </button>
+
+              {mode === 'daily' && !activeDateKey && (
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <Clock className="w-3 h-3 text-amber-400" />
+                  <span>
+                    Next #{todayVoyageNumber + 1} in{' '}
+                    <strong className="text-amber-300">{countdown.formatted}</strong>
+                  </span>
+                </span>
               )}
-
-              <button
-                onClick={handleShare}
-                className="w-full py-3 px-4 rounded-2xl bg-[#07111e] hover:bg-[#0c1a2d] border border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-              >
-                <Share2 className="w-4 h-4 text-amber-400" />
-                TRANSMIT DISPATCH (SHARE RESULT)
-              </button>
-
-              <button
-                onClick={handleCreateChallenge}
-                className="w-full py-3 px-4 rounded-2xl bg-[#07111e] hover:bg-[#0c1a2d] border border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-xs tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-              >
-                <Swords className="w-4 h-4 text-amber-400" />
-                CHALLENGE A FRIEND (1v1 DISPATCH)
-              </button>
-
-              <button
-                onClick={() => setMode('menu')}
-                className="w-full py-3 px-4 rounded-2xl bg-[#040810] hover:bg-[#08121f] border border-slate-800 text-slate-300 font-semibold text-xs active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                RETURN TO BRIDGE CONSOLE
-              </button>
             </div>
 
-            {/* Copy Toast */}
-            {copyToast && (
-              <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-2 rounded-xl bg-slate-900 border border-amber-500/80 text-amber-200 text-xs font-bold shadow-2xl animate-in fade-in duration-200 z-50 font-mono-code">
-                {copyToast}
+            {/* 1v1 Challenge Comparison */}
+            {mode === 'challenge' && challengeData && (
+              <div className="p-3 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 text-xs font-sans">
+                {totalScore > challengeData.challengerScore ? (
+                  <div className="text-emerald-400 font-bold">
+                    🏆 VICTORY! You beat Challenger by{' '}
+                    {(totalScore - challengeData.challengerScore).toLocaleString()} pts!
+                  </div>
+                ) : totalScore === challengeData.challengerScore ? (
+                  <div className="text-amber-300 font-bold">
+                    🤝 TIE! Both captains scored {totalScore.toLocaleString()} pts!
+                  </div>
+                ) : (
+                  <div className="text-rose-300 font-bold">
+                    Challenger won by{' '}
+                    {(challengeData.challengerScore - totalScore).toLocaleString()} pts. Rematch or
+                    send your own!
+                  </div>
+                )}
               </div>
             )}
+          </div>
 
-            {/* Game Over Bottom Ad Banner */}
-            <div className="pt-1">
-              <AdBanner game="flagship" onSelectGame={onSelectGame} />
+          {/* Viral Share, Challenge & Replay Actions */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => handleShare()}
+              className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs tracking-wider shadow-lg shadow-amber-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+            >
+              <Share2 className="w-4 h-4" />
+              SHARE DISPATCH
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleCreateChallenge}
+                className="py-2.5 px-3 rounded-2xl bg-[#07111e] hover:bg-[#0c1a2d] border border-amber-900/60 hover:border-amber-500/60 text-white font-bold text-[11px] tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+              >
+                <Swords className="w-3.5 h-3.5 text-amber-400" />
+                1v1 CHALLENGE
+              </button>
+
+              <button
+                type="button"
+                onClick={startInfiniteGame}
+                className="py-2.5 px-3 rounded-2xl bg-[#07111e] hover:bg-[#0c1a2d] border border-amber-900/60 hover:border-amber-500/60 text-amber-300 font-bold text-[11px] tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+              >
+                <InfinityIcon className="w-3.5 h-3.5" />
+                {mode === 'infinite' ? 'PATROL AGAIN' : 'INFINITE PATROL'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playTap();
+                setGameOver(false);
+                setMode('menu');
+              }}
+              className="w-full py-2.5 px-4 rounded-2xl bg-[#040810] hover:bg-[#08121f] border border-slate-800 text-slate-300 font-semibold text-xs active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 font-sans"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Return to Bridge Console
+            </button>
+          </div>
+
+          {/* High-Yield Game Over Monetization & Cross-Game Retention Stack */}
+          <div className="pt-1 space-y-2">
+            <AdBanner game="flagship" format="rectangle" onSelectGame={onSelectGame} />
+            {!isStandalone && (
+              <NextGameDrawer currentGameSlug="flagship" onSelectGame={onSelectGame} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Copy / Reward Toast */}
+      {copyToast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-2 rounded-xl bg-slate-900 border border-amber-500/80 text-amber-200 text-xs font-bold shadow-2xl animate-in fade-in duration-200 z-50 font-mono-code whitespace-nowrap">
+          {copyToast}
+        </div>
+      )}
+
+      {/* Rewarded Video Gate Modal for Extra Infinite Patrol (when H5 Ads is enabled) */}
+      {showInfiniteGateModal && (
+        <div
+          onClick={() => setShowInfiniteGateModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#08121f] border border-amber-500/50 rounded-3xl p-5 shadow-2xl space-y-4 font-sans text-slate-100"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-mono-code font-bold uppercase tracking-widest text-amber-400">
+                  Daily Free Patrol Used
+                </div>
+                <h3 className="text-lg font-black text-white mt-0.5 font-naval">
+                  Embark on Another Patrol?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInfiniteGateModal(false)}
+                className="p-1 rounded-full text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Watch one short ad to unlock another full Infinite Sea Patrol right now, or go
+              unlimited and ad-free across all Minty.red games.
+            </p>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleWatchAdForInfinite}
+                className="w-full py-3 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Watch Short Ad (+1 Free Patrol)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInfiniteGateModal(false);
+                  openPassModal(
+                    'plans',
+                    'Unlock unlimited Infinite Sea Patrols, full archives & ad-free play.'
+                  );
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Unlock Unlimited (Arcade Pass)</span>
+              </button>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
       {/* Daily Archive Picker Modal */}
       <GameArchivePicker
@@ -1516,10 +1674,17 @@ export function FlagshipGame({ onHome, onSelectGame, challengeCode }) {
         onClose={() => setShowArchive(false)}
         onSelectDate={(date) => startDailyGame(date)}
       />
+
+      {/* Admiralty Flag Codex Modal */}
+      <FlagCodexModal
+        isOpen={showCodex}
+        onClose={() => setShowCodex(false)}
+        dataset={FLAGS_DATASET}
+        discoveredIds={discoveredFlagIds}
+      />
     </GameContainer>
   );
 }
 
 // Backwards compatibility export
 export const FlagHexGame = FlagshipGame;
-

@@ -19,7 +19,10 @@ export function createPRNG(seed) {
 }
 
 export function getDailySeed(customDateKey) {
-  const key = customDateKey || getTodayKey();
+  const key =
+    typeof customDateKey === 'string' && customDateKey.trim().length > 0
+      ? customDateKey.trim()
+      : getTodayKey();
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (hash << 5) - hash + key.charCodeAt(i);
@@ -141,7 +144,15 @@ export function getArchiveHistory(gameSlug) {
   const raw = localStorage.getItem(`minty_archive_${gameSlug}`);
   if (!raw) return {};
   try {
-    return JSON.parse(raw) || {};
+    const parsed = JSON.parse(raw) || {};
+    // Strip any corrupted non-date keys (e.g. "[object Object]" from legacy click handlers)
+    if (Object.prototype.hasOwnProperty.call(parsed, '[object Object]')) {
+      delete parsed['[object Object]'];
+      try {
+        localStorage.setItem(`minty_archive_${gameSlug}`, JSON.stringify(parsed));
+      } catch {}
+    }
+    return parsed;
   } catch {
     return {};
   }
@@ -152,6 +163,9 @@ export function getArchiveHistory(gameSlug) {
  */
 export function saveArchiveScore(gameSlug, dateKey, score) {
   const history = getArchiveHistory(gameSlug);
+  if (typeof dateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return history;
+  }
   history[dateKey] = {
     score,
     completedAt: Date.now(),

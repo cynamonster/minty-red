@@ -13,6 +13,8 @@
     "preview": "vite preview",
     "test:pass": "node scripts/test-arcade-pass.js",
     "test:relic": "node scripts/test-relic.mjs",
+    "test:flagship": "node scripts/test-flagship.mjs",
+    "flagship:build-dataset": "node scripts/build-flagship-dataset.mjs",
     "relic:build-dataset": "node scripts/build-relic-dataset.mjs",
     "relic:upload-r2": "node scripts/upload-relic-r2.mjs minty-assets",
     "deploy:manual": "npm run build && wrangler pages deploy dist --project-name=minty-red",
