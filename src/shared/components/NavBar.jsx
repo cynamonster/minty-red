@@ -15,12 +15,15 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
 
   const hasStreak = typeof streak === 'number' ? streak > 0 : Boolean(streak && streak !== '0' && streak !== '0x');
   const isObsidian = theme === 'obsidian';
+  const isCartographic = theme === 'cartographic';
 
   return (
     <header
       className={`w-full max-w-md mx-auto px-4 py-3 flex items-center justify-between border-b backdrop-blur z-30 font-sans ${
         isObsidian
           ? 'border-[#d4af37]/20 bg-[#13110e]/90'
+          : isCartographic
+          ? 'border-[#243b55] bg-[#0d1b2a]/95'
           : 'border-slate-800/80 bg-slate-950/40'
       }`}
     >
@@ -33,6 +36,8 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
           className={`p-1.5 rounded-lg border transition-colors ${
             isObsidian
               ? 'bg-[#171512] border-[#302a21] text-[#a89f91] hover:text-[#e5c470] hover:border-[#d4af37]/60'
+              : isCartographic
+              ? 'bg-[#13263b] border-[#2c4766] text-[#8da9c4] hover:text-[#f4f1ea] hover:border-[#e76f51]/60'
               : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-sky-400 hover:border-sky-500/50'
           }`}
           title="Back to Minty.red Arcade"
@@ -45,9 +50,17 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
               className={
                 isObsidian
                   ? 'text-base font-extrabold tracking-[0.14em] text-[#e5c470] uppercase flex items-center gap-1.5'
+                  : isCartographic
+                  ? 'text-base font-black tracking-wide text-[#f4f1ea] uppercase flex items-center gap-1.5'
                   : 'text-base font-black tracking-tight text-white uppercase flex items-center gap-1.5'
               }
-              style={isObsidian ? { fontFamily: "'Cinzel', Georgia, serif" } : undefined}
+              style={
+                isObsidian
+                  ? { fontFamily: "'Cinzel', Georgia, serif" }
+                  : isCartographic
+                  ? { fontFamily: "'Playfair Display', Georgia, serif" }
+                  : undefined
+              }
             >
               {title}
             </h1>
@@ -55,7 +68,11 @@ export function NavBar({ title, onHome, streak = 0, subtitle, theme = 'default' 
           {subtitle && (
             <p
               className={`text-[10px] font-medium tracking-wide uppercase ${
-                isObsidian ? 'font-mono text-[#a89f91]' : 'text-slate-400'
+                isObsidian
+                  ? 'font-mono text-[#a89f91]'
+                  : isCartographic
+                  ? 'font-mono text-[#8da9c4]'
+                  : 'text-slate-400'
               }`}
             >
               {subtitle}

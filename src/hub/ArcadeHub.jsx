@@ -84,6 +84,17 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       badgeColor: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
       icon: Compass,
     },
+    {
+      slug: 'roots',
+      title: 'ROOTS',
+      displayTitle: 'Roots',
+      tagline: 'Name where last names come from',
+      description: 'Pinpoint the historic homeland of 280+ global surnames. Daily 5 Surnames & Endless Migration Streak.',
+      stats: rootsStats,
+      badge: 'DAILY',
+      badgeColor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+      icon: DiagramFlowVertical,
+    },
   ];
 
   // Coming Soon games in active pipeline (Ethnos is dev-only while in revision)
@@ -117,19 +128,6 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
       dotColor: 'bg-cyan-400',
       iconBg: 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400',
       icon: TrainFront,
-    },
-    {
-      slug: 'roots',
-      title: 'ROOTS',
-      displayTitle: 'Roots',
-      tagline: 'Name where last names come from',
-      description: 'Can you identify the linguistic roots of 150+ global surnames? Instant etymology reveals.',
-      stats: rootsStats,
-      statusLabel: 'IN PROGRESS',
-      statusColor: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
-      dotColor: 'bg-amber-400',
-      iconBg: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
-      icon: DiagramFlowVertical,
     },
     {
       slug: 'vantage',

@@ -127,17 +127,17 @@ export const HOUSE_ADS = [
     bgGradient: 'from-amber-950/40 via-stone-950/60 to-neutral-950/80',
     borderColor: 'border-amber-500/35',
   },
-  // {
-  //   id: 'roots-origins',
-  //   gameSlug: 'roots',
-  //   title: 'Roots: Surname Origins',
-  //   tagline: 'Trace last names back to their origins',
-  //   cta: 'Play Now',
-  //   icon: 'DiagramFlowVertical',
-  //   accentColor: '#10b981',
-  //   bgGradient: 'from-emerald-950/40 via-teal-950/30 to-slate-900/60',
-  //   borderColor: 'border-emerald-500/30',
-  // },
+  {
+    id: 'roots-origins',
+    gameSlug: 'roots',
+    title: 'Roots: Surname Origins',
+    tagline: 'Trace last names back to their homelands',
+    cta: 'Play Now',
+    icon: 'BookOpen',
+    accentColor: '#10b981',
+    bgGradient: 'from-emerald-950/40 via-teal-950/30 to-slate-900/60',
+    borderColor: 'border-emerald-500/30',
+  },
 ];
 
 /**

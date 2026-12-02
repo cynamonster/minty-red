@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roots — Visual Identity Mockups</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Playfair+Display:wght@700;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b0e14;
+      color: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      padding: 32px 20px 64px;
+    }
+    header {
+      max-width: 1440px;
+      margin: 0 auto 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 16px;
+    }
+    header h1 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+    header p {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+    .grid {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 24px;
+    }
+    .phone-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .theme-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #cbd5e1;
+      padding: 0 4px;
+    }
+    .badge-rec {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .phone {
+      border-radius: 28px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 670px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+      position: relative;
+      overflow: hidden;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .hero-card {
+      border-radius: 18px;
+      padding: 16px;
+      text-align: center;
+    }
+    .hero-eyebrow {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .hero-name {
+      font-size: 34px;
+      line-height: 1.05;
+      margin-bottom: 10px;
+    }
+    .hints {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .hint-btn {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .map-box {
+      flex: 1;
+      min-height: 250px;
+      border-radius: 18px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .map-svg {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+    .map-tag {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .reveal-strip {
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 11px;
+      line-height: 1.4;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .cta-btn {
+      width: 100%;
+      padding: 13px;
+      border-radius: 14px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-align: center;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* 1. ARCHIVAL GENEALOGY ATLAS (Warm Linen / Parchment + Sage & Terracotta) */
+    .t-archival {
+      background: #f5efe6;
+      color: #1f2421;
+      border: 1px solid #d6cbb9;
+    }
+    .t-archival .topbar { color: #5c635a; }
+    .t-archival .hero-card {
+      background: #fffdf9;
+      border: 1px solid #dfd4c3;
+      box-shadow: 0 6px 20px rgba(45, 38, 28, 0.07);
+    }
+    .t-archival .hero-eyebrow { color: #9c4a35; }
+    .t-archival .hero-name {
+      font-family: 'Fraunces', Georgia, serif;
+      font-weight: 900;
+      color: #1b241f;
+    }
+    .t-archival .hint-btn {
+      background: #f1eae0;
+      border: 1px solid #d7cbb8;
+      color: #3f4e43;
+    }
+    .t-archival .map-box {
+      background: #e7dfd1;
+      border: 1px solid #cbbda7;
+    }
+    .t-archival .map-tag {
+      background: rgba(255, 253, 249, 0.9);
+      color: #3f4e43;
+      border: 1px solid #cbbda7;
+    }
+    .t-archival .reveal-strip {
+      background: #fffdf9;
+      border: 1px solid #c9d4c7;
+      color: #2d3830;
+    }
+    .t-archival .cta-btn {
+      background: #2f5d46;
+      color: #fdfbf7;
+    }
+
+    /* 2. MID-CENTURY CARTOGRAPHIC (Prussian Navy + Cream + Vermilion) */
+    .t-carto {
+      background: #0d1b2a;
+      color: #f4f1ea;
+      border: 1px solid #243b55;
+    }
+    .t-carto .topbar { color: #8da9c4; font-family: 'JetBrains Mono', monospace; }
+    .t-carto .hero-card {
+      background: #13263b;
+      border: 1px solid #2c4766;
+    }
+    .t-carto .hero-eyebrow { color: #e76f51; font-family: 'JetBrains Mono', monospace; }
+    .t-carto .hero-name {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-weight: 900;
+      color: #f8f5ee;
+      letter-spacing: 0.01em;
+    }
+    .t-carto .hint-btn {
+      background: #1b334d;
+      border: 1px solid #355478;
+      color: #dbe7f3;
+    }
+    .t-carto .map-box {
+      background: #091522;
+      border: 1px solid #2c4766;
+    }
+    .t-carto .map-tag {
+      background: rgba(13, 27, 42, 0.88);
+      color: #f4a261;
+      border: 1px solid #2c4766;
+    }
+    .t-carto .reveal-strip {
+      background: #13263b;
+      border: 1px solid #e76f51;
+      color: #f4f1ea;
+    }
+    .t-carto .cta-btn {
+      background: #e76f51;
+      color: #0d1b2a;
+    }
+
+    /* 3. BOTANICAL HERBARIUM (Deep Moss/Charcoal + Bioluminescent Sage/Amber) */
+    .t-herbarium {
+      background: #0a1410;
+      color: #e6f0ea;
+      border: 1px solid #1e352a;
+    }
+    .t-herbarium .topbar { color: #7da690; }
+    .t-herbarium .hero-card {
+      background: linear-gradient(160deg, #102019, #0c1712);
+      border: 1px solid #244233;
+    }
+    .t-herbarium .hero-eyebrow { color: #6ee7b7; }
+    .t-herbarium .hero-name {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-weight: 700;
+      font-size: 38px;
+      color: #f0fdf4;
+    }
+    .t-herbarium .hint-btn {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(110, 231, 183, 0.25);
+      color: #a7f3d0;
+    }
+    .t-herbarium .map-box {
+      background: #07100c;
+      border: 1px solid #244233;
+    }
+    .t-herbarium .map-tag {
+      background: rgba(10, 20, 16, 0.88);
+      color: #fcd34d;
+      border: 1px solid #2b4d3c;
+    }
+    .t-herbarium .reveal-strip {
+      background: #102019;
+      border: 1px solid #34d399;
+      color: #d1fae5;
+    }
+    .t-herbarium .cta-btn {
+      background: #34d399;
+      color: #052e16;
+    }
+
+    /* 4. MUSEUM PAPYRUS (Sandstone + Sepia Ink + Bronze) */
+    .t-papyrus {
+      background: #231d17;
+      color: #f2e8d5;
+      border: 1px solid #4a3c2e;
+    }
+    .t-papyrus .topbar { color: #b9a489; font-family: 'JetBrains Mono', monospace; }
+    .t-papyrus .hero-card {
+      background: #2d251d;
+      border: 1px solid #574634;
+    }
+    .t-papyrus .hero-eyebrow { color: #d99b52; }
+    .t-papyrus .hero-name {
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+      color: #faf3e6;
+    }
+    .t-papyrus .hint-btn {
+      background: #3a3025;
+      border: 1px solid #63503b;
+      color: #e6d5bc;
+    }
+    .t-papyrus .map-box {
+      background: #1c1712;
+      border: 1px solid #574634;
+    }
+    .t-papyrus .map-tag {
+      background: rgba(35, 29, 23, 0.9);
+      color: #e6b87d;
+      border: 1px solid #574634;
+    }
+    .t-papyrus .reveal-strip {
+      background: #2d251d;
+      border: 1px solid #d99b52;
+      color: #f2e8d5;
+    }
+    .t-papyrus .cta-btn {
+      background: #d99b52;
+      color: #1c1712;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ROOTS — Visual Identity Exploration</h1>
+      <p>Comparing 4 distinct directions for Leaflet styling, GeoJSON homeland regions, and typography.</p>
+    </div>
+    <p style="font-family:'JetBrains Mono',monospace;font-size:11px;">/public/roots-identity-mockups.html</p>
+  </header>
+
+  <div class="grid">
+    <!-- 1. ARCHIVAL GENEALOGY ATLAS -->
+    <div class="phone-wrap">
+      <div class="theme-label">
+        <span>1. Archival Genealogy Atlas</span>
+        <span class="badge-rec">Recommended</span>
+      </div>
+      <div class="phone t-archival">
+        <div class="topbar">
+          <span>ROOTS • DAILY #42</span>
+          <span>🔥 7 • 14,200 PTS</span>
+        </div>
+        <div class="hero-card">
+          <div class="hero-eyebrow">Pinpoint Homeland Region</div>
+          <div class="hero-name">Kowalski</div>
+          <div class="hints">
+            <div class="hint-btn">Morphemes (-500)</div>
+            <div class="hint-btn">Family &amp; Era (-1,000)</div>
+          </div>
+        </div>
+        <div class="map-box">
+          <svg class="map-svg" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice">
+            <rect width="320" height="240" fill="#dfd5c3" />
+            <path d="M20,40 Q90,25 140,65 T250,55 L295,120 Q230,190 150,180 T35,150 Z" fill="#efe8da" stroke="#bfb199" stroke-width="1.2" />
+            <path d="M135,88 L178,82 L192,115 L158,132 L130,114 Z" fill="rgba(47,93,70,0.28)" stroke="#2f5d46" stroke-width="2" />
+            <circle cx="160" cy="108" r="5" fill="#9c4a35" stroke="#fffdf9" stroke-width="2" />
+          </svg>
+          <div class="map-tag">Carto Voyager • Paper Filter</div>
+        </div>
+        <div class="reveal-strip">
+          <div>
+            <strong style="color:#2f5d46;">Mazovia / Poland</strong><br/>
+            <span>Kowal (smith) + -ski • 0 km (Inside Region)</span>
+          </div>
+          <strong style="color:#2f5d46;font-size:14px;">+5,000</strong>
+        </div>
+        <div class="cta-btn">Next Surname →</div>
+      </div>
+    </div>
+
+    <!-- 2. MID-CENTURY CARTOGRAPHIC -->
+    <div class="phone-wrap">
+      <div class="theme-label">
+        <span>2. Mid-Century Cartographic</span>
+      </div>
+      <div class="phone t-carto">
+        <div class="topbar">
+          <span>ROOTS // #42</span>
+          <span>🔥 7 • 14,200</span>
+        </div>
+        <div class="hero-card">
+          <div class="hero-eyebrow">Origin Region</div>
+          <div class="hero-name">Kowalski</div>
+          <div class="hints">
+            <div class="hint-btn">Morphemes (-500)</div>
+            <div class="hint-btn">Family &amp; Era (-1,000)</div>
+          </div>
+        </div>
+        <div class="map-box">
+          <svg class="map-svg" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice">
+            <rect width="320" height="240" fill="#091522" />
+            <path d="M20,40 Q90,25 140,65 T250,55 L295,120 Q230,190 150,180 T35,150 Z" fill="#172d44" stroke="#2c4766" stroke-width="1.2" />
+            <path d="M135,88 L178,82 L192,115 L158,132 L130,114 Z" fill="rgba(231,111,81,0.28)" stroke="#e76f51" stroke-width="2" />
+            <circle cx="160" cy="108" r="5" fill="#f4a261" stroke="#0d1b2a" stroke-width="2" />
+          </svg>
+          <div class="map-tag">Prussian Ink • Vermilion</div>
+        </div>
+        <div class="reveal-strip">
+          <div>
+            <strong style="color:#f4a261;">Mazovia / Poland</strong><br/>
+            <span>Kowal (smith) + -ski • 0 km (Inside Region)</span>
+          </div>
+          <strong style="color:#e76f51;font-size:14px;">+5,000</strong>
+        </div>
+        <div class="cta-btn">Next Surname →</div>
+      </div>
+    </div>
+
+    <!-- 3. BOTANICAL HERBARIUM -->
+    <div class="phone-wrap">
+      <div class="theme-label">
+        <span>3. Botanical Herbarium</span>
+      </div>
+      <div class="phone t-herbarium">
+        <div class="topbar">
+          <span>ROOTS • DAILY #42</span>
+          <span>🔥 7 • 14,200 PTS</span>
+        </div>
+        <div class="hero-card">
+          <div class="hero-eyebrow">Trace Ancestral Soil</div>
+          <div class="hero-name">Kowalski</div>
+          <div class="hints">
+            <div class="hint-btn">Morphemes (-500)</div>
+            <div class="hint-btn">Family &amp; Era (-1,000)</div>
+          </div>
+        </div>
+        <div class="map-box">
+          <svg class="map-svg" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice">
+            <rect width="320" height="240" fill="#07100c" />
+            <path d="M20,40 Q90,25 140,65 T250,55 L295,120 Q230,190 150,180 T35,150 Z" fill="#112219" stroke="#244233" stroke-width="1.2" />
+            <path d="M135,88 L178,82 L192,115 L158,132 L130,114 Z" fill="rgba(52,211,153,0.24)" stroke="#34d399" stroke-width="2" />
+            <circle cx="160" cy="108" r="5" fill="#fcd34d" stroke="#0a1410" stroke-width="2" />
+          </svg>
+          <div class="map-tag">Deep Moss • Bioluminescent</div>
+        </div>
+        <div class="reveal-strip">
+          <div>
+            <strong style="color:#6ee7b7;">Mazovia / Poland</strong><br/>
+            <span>Kowal (smith) + -ski • 0 km (Inside Region)</span>
+          </div>
+          <strong style="color:#34d399;font-size:14px;">+5,000</strong>
+        </div>
+        <div class="cta-btn">Next Surname →</div>
+      </div>
+    </div>
+
+    <!-- 4. MUSEUM PAPYRUS -->
+    <div class="phone-wrap">
+      <div class="theme-label">
+        <span>4. Museum Papyrus</span>
+      </div>
+      <div class="phone t-papyrus">
+        <div class="topbar">
+          <span>ROOTS • ARCHIVE #42</span>
+          <span>🔥 7 • 14,200</span>
+        </div>
+        <div class="hero-card">
+          <div class="hero-eyebrow">Linguistic Homeland</div>
+          <div class="hero-name">Kowalski</div>
+          <div class="hints">
+            <div class="hint-btn">Morphemes (-500)</div>
+            <div class="hint-btn">Family &amp; Era (-1,000)</div>
+          </div>
+        </div>
+        <div class="map-box">
+          <svg class="map-svg" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice">
+            <rect width="320" height="240" fill="#1c1712" />
+            <path d="M20,40 Q90,25 140,65 T250,55 L295,120 Q230,190 150,180 T35,150 Z" fill="#2d241b" stroke="#574634" stroke-width="1.2" />
+            <path d="M135,88 L178,82 L192,115 L158,132 L130,114 Z" fill="rgba(217,155,82,0.28)" stroke="#d99b52" stroke-width="2" />
+            <circle cx="160" cy="108" r="5" fill="#faf3e6" stroke="#1c1712" stroke-width="2" />
+          </svg>
+          <div class="map-tag">Sepia Dark • Bronze</div>
+        </div>
+        <div class="reveal-strip">
+          <div>
+            <strong style="color:#e6b87d;">Mazovia / Poland</strong><br/>
+            <span>Kowal (smith) + -ski • 0 km (Inside Region)</span>
+          </div>
+          <strong style="color:#d99b52;font-size:14px;">+5,000</strong>
+        </div>
+        <div class="cta-btn">Next Surname →</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

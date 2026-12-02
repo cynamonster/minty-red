@@ -102,14 +102,14 @@
     {
       "slug": "roots",
       "title": "Roots",
-      "version": "1.0.0",
-      "status": "ready_for_review",
-      "rating": null,
+      "version": "1.1.0",
+      "status": "shipped",
+      "rating": 5,
       "tagline": "Name where last names come from",
-      "description": "Rapid-fire 60-second linguistic etymology trivia across 160+ surnames and 8 language families.",
-      "category": "Linguistics / Trivia",
-      "targetSessionSeconds": 45,
-      "updatedAt": "2026-11-19T06:00:00Z",
+      "description": "Geographic etymology pinpointing across 280+ global surnames. Daily 5 Surnames and Endless Migration Streak.",
+      "category": "Linguistics / Geography",
+      "targetSessionSeconds": 150,
+      "updatedAt": "2026-12-01T18:45:00Z",
       "feedbackHistory": []
     },
     {

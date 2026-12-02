@@ -27,6 +27,7 @@ import {
   Compass,
   PersonStanding,
   RotateCcwClock,
+  BookOpen,
 } from 'lucide-react';
 
 const ICON_MAP = {
@@ -41,6 +42,7 @@ const ICON_MAP = {
   Flag,
   PersonStanding,
   RotateCcwClock,
+  BookOpen,
 };
 
 export function AdBanner({

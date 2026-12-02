@@ -1,0 +1,92 @@
+/* Shared LeafletMap styling across themes (Vintage Cream Atlas & Obsidian) */
+
+.shared-leaflet-container {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  isolation: isolate;
+  z-index: 1;
+}
+
+.shared-leaflet-container .leaflet-container {
+  font-family: inherit;
+  cursor: crosshair !important;
+}
+
+/* Prussian Ink (No Labels) — Mid-Century Cartographic Dark Theme */
+.shared-leaflet-container.theme-prussian-ink {
+  background-color: #07121e;
+  border: 1px solid #2c4766;
+  box-shadow: 0 10px 28px rgba(4, 10, 18, 0.65), inset 0 0 18px rgba(7, 18, 30, 0.4);
+}
+
+.shared-leaflet-container.theme-prussian-ink .leaflet-container {
+  background: #07121e !important;
+}
+
+.shared-leaflet-container.theme-prussian-ink .leaflet-tile-pane {
+  filter: sepia(0.25) hue-rotate(175deg) saturate(1.85) brightness(0.92) contrast(1.15);
+}
+
+/* Vintage Cream Atlas (No Labels) — Mid-Century Cartographic Light Theme */
+.shared-leaflet-container.theme-vintage-cream {
+  background-color: #dcd4c4;
+  border: 1px solid #2c4766;
+  box-shadow: 0 10px 28px rgba(4, 10, 18, 0.55), inset 0 0 18px rgba(44, 34, 20, 0.14);
+}
+
+.shared-leaflet-container.theme-vintage-cream .leaflet-container {
+  background: #dcd4c4 !important;
+}
+
+.shared-leaflet-container.theme-vintage-cream .leaflet-tile-pane {
+  filter: sepia(0.32) saturate(0.85) brightness(0.96) contrast(1.06);
+}
+
+/* Obsidian Theme */
+.shared-leaflet-container.theme-obsidian {
+  background-color: #0c0b0a;
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75);
+}
+
+.shared-leaflet-container.theme-obsidian .leaflet-container {
+  background: #0c0b0a !important;
+}
+
+.shared-leaflet-container.theme-obsidian .leaflet-tile-pane {
+  filter: brightness(1.22) contrast(1.42) sepia(0.28) saturate(0.85) hue-rotate(-8deg);
+}
+
+/* Dashed Flight Arc */
+.shared-leaflet-container .shared-flight-arc {
+  stroke-dasharray: 5 6;
+  stroke-linecap: round;
+  animation: sharedArcFlow 1.6s linear infinite;
+}
+
+@keyframes sharedArcFlow {
+  from {
+    stroke-dashoffset: 22;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.shared-leaflet-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.shared-leaflet-container .leaflet-control-attribution {
+  background: rgba(13, 27, 42, 0.65) !important;
+  color: rgba(244, 241, 234, 0.55) !important;
+  font-size: 8px !important;
+  padding: 1px 5px !important;
+  border-top-left-radius: 4px;
+}
+
+.shared-leaflet-container .leaflet-control-attribution a {
+  color: rgba(244, 241, 234, 0.7) !important;
+}

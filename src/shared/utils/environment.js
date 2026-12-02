@@ -8,6 +8,7 @@ export const PUBLIC_GAMES = [
   'bearings',
   'flagship',
   'relic',
+  'roots',
 ];
 
 /**
@@ -16,7 +17,6 @@ export const PUBLIC_GAMES = [
 export const LAB_GAMES = [
   'ethnos',
   'metro',
-  'roots',
 ];
 
 /**
@@ -27,7 +27,6 @@ export const ALL_GAMES = [
   ...PUBLIC_GAMES,
   'ethnos',
   'metro',
-  'roots',
   'flaghex', // legacy alias for flagship
   'bearinglock', // legacy alias for bearings
   'bearing_lock',

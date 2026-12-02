@@ -1,17 +1,33 @@
 // Social sharing and visual score card generator for Minty.red micro-games.
 import { trackShare } from '../analytics/analyticsService';
 
-export function formatWordleShare({ gameTitle, score, total, timeSeconds, streak, history, challengeCode }) {
-  const emojiGrid = (history || []).map(item => (item.correct ? '🟩' : '🟥')).join('');
+export function formatWordleShare({
+  gameTitle,
+  score,
+  total,
+  timeSeconds = 0,
+  streak,
+  history,
+  challengeCode,
+  showTime = true,
+  subtitle = null,
+}) {
+  const emojiGrid = (history || []).map((item) => item.emoji || (item.correct ? '🟩' : '🟥')).join('');
   const slug = (gameTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const origin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://minty.red';
   const hubUrl = challengeCode
     ? `${origin}/${slug}?c=${challengeCode}`
     : `${origin}/${slug}`;
 
+  const scoreLine = showTime
+    ? `Score: ${score}/${total} in ${Number(timeSeconds || 0).toFixed(1)}s`
+    : subtitle
+    ? `Score: ${score}/${total} • ${subtitle}`
+    : `Score: ${score}/${total}`;
+
   const lines = [
     `${gameTitle.toUpperCase()} ⚡ minty.red`,
-    `Score: ${score}/${total} in ${timeSeconds.toFixed(1)}s`,
+    scoreLine,
     emojiGrid,
   ];
 
@@ -88,7 +104,17 @@ export async function shareResult(options, legacyCustomText) {
 }
 
 // Generate downloadable 1200x630 social score badge via HTML5 Canvas (Style 3 Minimal Bold Typographic)
-export function generateCanvasBadge({ gameTitle, score, total, timeSeconds, rankTitle, history, challengeCode }) {
+export function generateCanvasBadge({
+  gameTitle,
+  score,
+  total,
+  timeSeconds = 0,
+  rankTitle,
+  history,
+  challengeCode,
+  showTime = true,
+  subtitle = null,
+}) {
   const canvas = document.createElement('canvas');
   canvas.width = 1200;
   canvas.height = 630;
@@ -146,12 +172,15 @@ export function generateCanvasBadge({ gameTitle, score, total, timeSeconds, rank
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(`in ${timeSeconds.toFixed(1)} seconds`, 280, 405);
+  const metaText = showTime
+    ? `in ${Number(timeSeconds || 0).toFixed(1)} seconds`
+    : subtitle || 'DAILY ETYMOLOGY';
+  ctx.fillText(metaText, 280, 405);
 
   // History Emoji Blocks
   if (history && history.length > 0) {
     ctx.font = '40px monospace';
-    const blockString = history.map(h => (h.correct ? '🟩' : '🟥')).join(' ');
+    const blockString = history.map((h) => h.emoji || (h.correct ? '🟩' : '🟥')).join(' ');
     ctx.fillText(blockString, 80, 490);
   }
 
