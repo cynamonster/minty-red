@@ -4,10 +4,13 @@ import { StudioDashboard } from './dashboard/StudioDashboard';
 import { RootsGame } from './games/roots/RootsGame';
 import { FlagshipGame, FlagHexGame } from './games/flagship/FlagshipGame';
 import { OrbitDropGame } from './games/orbitdrop/OrbitDropGame';
-import { BearingsGame, BearingLockGame } from './games/bearings/BearingsGame';
 import { MetroGame } from './games/metro/MetroGame';
 import { RelicGame } from './games/relic/RelicGame';
 import { ReviewDrawer } from './shared/components/ReviewDrawer';
+
+const BearingsGame = lazy(() =>
+  import('./games/bearings/BearingsGame').then((m) => ({ default: m.BearingsGame }))
+);
 
 const EthnosGame = lazy(() =>
   import('./games/ethnos/EthnosGame').then((m) => ({ default: m.EthnosGame }))
@@ -224,13 +227,26 @@ export function App() {
         </Suspense>
       )}
 
-      {/* 5. Production Game: Bearings */}
+      {/* 5. Production Game: Bearings (lazy-loaded to keep d3-geo & world land data out of initial bundle) */}
       {(activeGame === 'bearings' || activeGame === 'bearinglock' || activeGame === 'bearing_lock') && (
-        <BearingsGame
-          onHome={handleHome}
-          onSelectGame={(slug) => handleSelectGame(slug, isReviewMode)}
-          challengeCode={challengeCode}
-        />
+        <Suspense
+          fallback={
+            <div className="w-full min-h-[100dvh] bg-[#0b0c0e] flex flex-col items-center justify-center gap-3 text-slate-300">
+              <div className="w-14 h-14 rounded-2xl bg-[#14151a] border border-orange-500/40 flex items-center justify-center shadow-lg shadow-orange-950/30 animate-pulse">
+                <div className="w-6 h-6 rounded-full border-2 border-[#ff5722] border-t-transparent animate-spin" />
+              </div>
+              <div className="text-[11px] font-mono uppercase tracking-widest text-orange-400">
+                Calibrating Compass...
+              </div>
+            </div>
+          }
+        >
+          <BearingsGame
+            onHome={handleHome}
+            onSelectGame={(slug) => handleSelectGame(slug, isReviewMode)}
+            challengeCode={challengeCode}
+          />
+        </Suspense>
       )}
 
       {/* 6. Production Game: RELIC */}

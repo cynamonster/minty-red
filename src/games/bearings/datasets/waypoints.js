@@ -1,5 +1,23 @@
-// Dataset of iconic global navigation legs, maritime routes, and aviation corridors.
-// All initial bearings and distances are calculated via spherical geodesics.
+// Spherical geodesic calculations, procedural 5-arc daily corridor engine,
+// curated "Mercator Trap" overrides, and smooth continuous precision scoring.
+
+import { CITIES, CITY_BY_ID } from './cities.js';
+
+// Pure deterministic Mulberry32 PRNG & UTC date helper (zero DOM/localStorage deps for Node & Vite)
+function createLocalPRNG(seed) {
+  let s = Math.abs(seed) || 123456789;
+  return function () {
+    let t = (s += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function getTodayUtcKey() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+}
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -22,12 +40,12 @@ export function calculateInitialBearing(lat1, lon1, lat2, lon2) {
 
   const θ = Math.atan2(y, x);
   const bearing = (toDeg(θ) + 360) % 360;
-  return Math.round(bearing);
+  return Math.round(bearing) % 360;
 }
 
-// Great-circle distance in kilometers
+// Great-circle distance in kilometers (Haversine)
 export function calculateGreatCircleDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371; // Earth radius in km
+  const R = 6371;
   const φ1 = toRad(lat1);
   const φ2 = toRad(lat2);
   const Δφ = toRad(lat2 - lat1);
@@ -36,7 +54,7 @@ export function calculateGreatCircleDistance(lat1, lon1, lat2, lon2) {
   const a =
     Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
     Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 
   return Math.round(R * c);
 }
@@ -50,7 +68,7 @@ export function calculateRhumbBearing(lat1, lon1, lat2, lon2) {
   if (Math.abs(Δλ) > Math.PI) {
     Δλ = Δλ > 0 ? -(2 * Math.PI - Δλ) : (2 * Math.PI + Δλ);
   }
-  return Math.round((toDeg(Math.atan2(Δλ, Δψ)) + 360) % 360);
+  return Math.round((toDeg(Math.atan2(Δλ, Δψ)) + 360) % 360) % 360;
 }
 
 // Distance along constant rhumb line course in kilometers
@@ -69,9 +87,10 @@ export function calculateRhumbDistance(lat1, lon1, lat2, lon2) {
 }
 
 // SLERP interpolation for Great Circle points
-export function interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, n = 50) {
+export function interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, n = 64) {
   const toVec = (lat, lon) => {
-    const φ = toRad(lat), λ = toRad(lon);
+    const φ = toRad(lat);
+    const λ = toRad(lon);
     return [Math.cos(φ) * Math.cos(λ), Math.cos(φ) * Math.sin(λ), Math.sin(φ)];
   };
   const toLatLon = (v) => {
@@ -82,14 +101,14 @@ export function interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, n = 50) {
 
   const p1 = toVec(lat1, lon1);
   const p2 = toVec(lat2, lon2);
-  let dot = p1[0]*p2[0] + p1[1]*p2[1] + p1[2]*p2[2];
+  let dot = p1[0] * p2[0] + p1[1] * p2[1] + p1[2] * p2[2];
   dot = Math.max(-1, Math.min(1, dot));
   const omega = Math.acos(dot);
   const points = [];
 
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    if (omega === 0) {
+    if (omega < 1e-6) {
       points.push([lon1, lat1]);
       continue;
     }
@@ -104,76 +123,34 @@ export function interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, n = 50) {
   return points;
 }
 
-// Interpolation for Rhumb Line points
-export function interpolateRhumbLinePoints(lat1, lon1, lat2, lon2, n = 50) {
+// True Mercator constant-bearing (loxodrome) interpolation via isometric latitude
+export function interpolateRhumbLinePoints(lat1, lon1, lat2, lon2, n = 64) {
   const points = [];
   let dLon = lon2 - lon1;
   if (Math.abs(dLon) > 180) {
     dLon = dLon > 0 ? dLon - 360 : dLon + 360;
   }
+
+  const clampLat = (lat) => Math.max(-85, Math.min(85, lat));
+  const psi1 = Math.log(Math.tan(Math.PI / 4 + toRad(clampLat(lat1)) / 2));
+  const psi2 = Math.log(Math.tan(Math.PI / 4 + toRad(clampLat(lat2)) / 2));
+
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    const lat = lat1 + t * (lat2 - lat1);
-    const lon = lon1 + t * dLon;
+    const psi = psi1 + t * (psi2 - psi1);
+    const lat = toDeg(2 * Math.atan(Math.exp(psi)) - Math.PI / 2);
+    let lon = lon1 + t * dLon;
+    if (lon > 180) lon -= 360;
+    if (lon < -180) lon += 360;
     points.push([lon, lat]);
   }
   return points;
 }
 
-// Dynamic Algorithmic "WHY" Explanation Generator with Curated Overrides
-export function generateWhyExplanation(wp, gcBearing, rhumbBearing, gcDist, rhumbDist) {
-  let delta = Math.abs(gcBearing - rhumbBearing);
-  if (delta > 180) delta = 360 - delta;
-
-  // Curated overrides for iconic high-discrepancy routes
-  if (wp.id === 'syd-scl') {
-    return {
-      title: "WHY THIS ISN'T EAST (090°)",
-      text: "Flat maps make Santiago look due east. But Earth is round! The shortest path arches southeast toward Antarctica before curving back north to Chile.",
-    };
-  }
-  if (wp.id === 'ber-tok') {
-    return {
-      title: "WHY THIS HEADS NORTHEAST (035°)",
-      text: "Flat maps suggest heading due east across Asia. But near polar latitudes, longitude lines converge! Shortest path climbs northeast over Scandinavia and Siberia.",
-    };
-  }
-  if (wp.id === 'sfo-tok') {
-    return {
-      title: "WHY THIS HEADS NORTHWEST (301°)",
-      text: "On a flat map Tokyo looks due west. But the spherical great-circle arc climbs northwest over the Aleutian Islands and Alaska, saving 1,800 km!",
-    };
-  }
-  if (wp.id === 'nyc-lon') {
-    return {
-      title: "WHY THIS HEADS NORTHEAST (051°)",
-      text: "Flat maps suggest flying east (085°). But transatlantic flights arc sharply northeast up over Nova Scotia and Newfoundland before crossing to Ireland.",
-    };
-  }
-
-  // Dynamic Algorithmic fallback
-  const isTrap = delta >= 15;
-  const extraKm = Math.max(0, rhumbDist - gcDist);
-  const midLat = (wp.origin.lat + wp.dest.lat) / 2;
-  const poleDir = midLat >= 0 ? 'north toward the Arctic' : 'south toward Antarctica';
-
-  if (!isTrap) {
-    return {
-      title: "MINIMAL POLAR DISTORTION",
-      text: `Spherical geodesic and flat Mercator paths closely align on this route (Δ${delta}°). Initial heading is ${formatDegrees(gcBearing)} (${getCompassHeading(gcBearing)}).`,
-    };
-  }
-
-  return {
-    title: `MERCATOR TRAP: Δ${delta}° POLAR OFFSET`,
-    text: `Flat maps suggest heading ${formatDegrees(rhumbBearing)} (${getCompassHeading(rhumbBearing)}), but Earth's sphere causes the shortest geodesic path to arc ${poleDir} (${formatDegrees(gcBearing)} ${getCompassHeading(gcBearing)}), saving ${extraKm.toLocaleString()} km!`,
-  };
-}
-
 // Shortest angular difference between two bearings in degrees [0, 180]
 export function calculateBearingDelta(guess, target) {
-  const g = (guess % 360 + 360) % 360;
-  const t = (target % 360 + 360) % 360;
+  const g = ((guess % 360) + 360) % 360;
+  const t = ((target % 360) + 360) % 360;
   let diff = Math.abs(g - t);
   if (diff > 180) diff = 360 - diff;
   return Math.round(diff * 10) / 10;
@@ -181,7 +158,7 @@ export function calculateBearingDelta(guess, target) {
 
 // 16-point compass rose conversion
 export function getCompassHeading(deg) {
-  const normalized = (deg % 360 + 360) % 360;
+  const normalized = ((deg % 360) + 360) % 360;
   const points = [
     'N', 'NNE', 'NE', 'ENE',
     'E', 'ESE', 'SE', 'SSE',
@@ -193,35 +170,99 @@ export function getCompassHeading(deg) {
 }
 
 export function formatDegrees(deg) {
-  const normalized = Math.round((deg % 360 + 360) % 360);
+  const normalized = Math.round(((deg % 360) + 360) % 360) % 360;
   return `${String(normalized).padStart(3, '0')}°`;
 }
 
-// Calculate score based on angular error
+// Smooth, fair continuous precision scoring (0–1,000 per arc; 5,000 max in Daily)
 export function calculateBearingScore(deltaDeg) {
-  const timeDelta = getAccuracyTimeDelta(deltaDeg);
-  if (deltaDeg <= 1.5) {
-    return { score: 1000, grade: 'TRUE MERIDIAN', badge: 'TRUE MERIDIAN', color: 'text-emerald-400', isBullseye: true, timeBonus: 5, timeDelta };
+  const d = Math.max(0, Math.min(180, Number(deltaDeg) || 0));
+  const timeDelta = getAccuracyTimeDelta(d);
+
+  if (d <= 1.5) {
+    return {
+      score: 1000,
+      grade: 'TRUE MERIDIAN',
+      badge: 'TRUE MERIDIAN',
+      color: 'text-emerald-400',
+      isBullseye: true,
+      timeBonus: 5,
+      timeDelta,
+    };
   }
-  if (deltaDeg <= 5) {
-    return { score: 950, grade: 'PINPOINT', badge: 'PINPOINT', color: 'text-emerald-300', isBullseye: false, timeBonus: 3, timeDelta };
+  if (d <= 5) {
+    const score = Math.round(990 - ((d - 1.5) / 3.5) * 90);
+    return {
+      score,
+      grade: 'PINPOINT',
+      badge: 'PINPOINT',
+      color: 'text-emerald-300',
+      isBullseye: false,
+      timeBonus: 4,
+      timeDelta,
+    };
   }
-  if (deltaDeg <= 12) {
-    return { score: 850, grade: 'HIGH PRECISION', badge: 'HIGH PRECISION', color: 'text-orange-400', isBullseye: false, timeBonus: 1, timeDelta };
+  if (d <= 12) {
+    const score = Math.round(895 - ((d - 5) / 7) * 145);
+    return {
+      score,
+      grade: 'HIGH PRECISION',
+      badge: 'HIGH PRECISION',
+      color: 'text-orange-400',
+      isBullseye: false,
+      timeBonus: 3,
+      timeDelta,
+    };
   }
-  if (deltaDeg <= 25) {
-    return { score: 650, grade: 'WITHIN TOLERANCE', badge: 'WITHIN TOLERANCE', color: 'text-slate-300', isBullseye: false, timeBonus: 0, timeDelta };
+  if (d <= 25) {
+    const score = Math.round(745 - ((d - 12) / 13) * 245);
+    return {
+      score,
+      grade: 'ON COURSE',
+      badge: 'ON COURSE',
+      color: 'text-amber-300',
+      isBullseye: false,
+      timeBonus: 2,
+      timeDelta,
+    };
   }
-  if (deltaDeg <= 45) {
-    return { score: 400, grade: 'DEVIATION', badge: 'DEVIATION', color: 'text-amber-400', isBullseye: false, timeBonus: 0, timeDelta };
+  if (d <= 45) {
+    const score = Math.round(495 - ((d - 25) / 20) * 295);
+    return {
+      score,
+      grade: 'DEVIATION',
+      badge: 'DEVIATION',
+      color: 'text-amber-400',
+      isBullseye: false,
+      timeBonus: 0,
+      timeDelta,
+    };
   }
-  if (deltaDeg <= 90) {
-    return { score: 0, grade: 'OUT OF BOUNDS', badge: 'OUT OF BOUNDS', color: 'text-rose-400', isBullseye: false, timeBonus: 0, timeDelta };
+  if (d <= 90) {
+    const t = (d - 45) / 45;
+    const score = Math.round(195 * Math.pow(1 - t, 1.35));
+    return {
+      score,
+      grade: 'OFF COURSE',
+      badge: 'OFF COURSE',
+      color: 'text-rose-400',
+      isBullseye: false,
+      timeBonus: 0,
+      timeDelta,
+    };
   }
-  return { score: 0, grade: 'OUT OF BOUNDS', badge: 'OUT OF BOUNDS', color: 'text-rose-400', isBullseye: false, timeBonus: 0, timeDelta };
+  return {
+    score: 0,
+    grade: 'WRONG HEMISPHERE',
+    badge: 'WRONG HEMISPHERE',
+    color: 'text-rose-500',
+    isBullseye: false,
+    timeBonus: 0,
+    timeDelta,
+  };
 }
 
-// Time Challenge time delta seconds based on accuracy (+5s down to -4s penalty)
+// Time Challenge time delta seconds based on accuracy (+5s down to -2s penalty)
 export function getAccuracyTimeDelta(deltaDeg) {
   if (deltaDeg <= 1.5) return 5;
   if (deltaDeg <= 5) return 4;
@@ -231,293 +272,390 @@ export function getAccuracyTimeDelta(deltaDeg) {
   return -2;
 }
 
-// Legacy helper for positive-only bonus
 export function getAccuracyTimeBonus(deltaDeg) {
   return Math.max(0, getAccuracyTimeDelta(deltaDeg));
 }
 
-export const WAYPOINTS = [
-  // 1. Transatlantic & European Corridors
-  {
-    id: 'nyc-lon',
-    category: 'Transatlantic Air Corridor',
-    difficulty: 'Normal',
-    origin: { name: 'New York City', code: 'JFK', country: 'United States', flag: '🇺🇸', lat: 40.7128, lon: -74.006 },
-    dest: { name: 'London', code: 'LHR', country: 'United Kingdom', flag: '🇬🇧', lat: 51.5074, lon: -0.1278 },
-    trivia: 'Great circle routes steer northeast over Newfoundland and Ireland rather than flying directly east.',
+// Curated editorial overrides for iconic "aha!" routes & Mercator Traps
+const CURATED_CORRIDORS = {
+  'nyc-lon': {
+    category: 'Transatlantic Corridor',
+    whyTitle: "WHY THIS HEADS NORTHEAST (051°)",
+    whyText: "Flat maps make London look east-northeast, but transatlantic flights arc sharply northeast over Newfoundland and Ireland to hug the shorter northern latitude.",
   },
-  {
-    id: 'lon-par',
-    category: 'Channel Crossing',
-    difficulty: 'Easy',
-    origin: { name: 'London', code: 'LHR', country: 'United Kingdom', flag: '🇬🇧', lat: 51.5074, lon: -0.1278 },
-    dest: { name: 'Paris', code: 'CDG', country: 'France', flag: '🇫🇷', lat: 48.8566, lon: 2.3522 },
-    trivia: 'The historic air route crosses the English Channel on a smooth south-southeast heading.',
+  'lon-nyc': {
+    category: 'Westbound Atlantic Arc',
+    whyTitle: "WHY LONDON → NYC STARTS NORTHWEST",
+    whyText: "Even though New York is 11° farther south than London, the shortest spherical arc launches west-northwest toward Greenland before curving south to JFK.",
   },
-  {
-    id: 'par-rom',
-    category: 'Continental Crossing',
-    difficulty: 'Normal',
-    origin: { name: 'Paris', code: 'CDG', country: 'France', flag: '🇫🇷', lat: 48.8566, lon: 2.3522 },
-    dest: { name: 'Rome', code: 'FCO', country: 'Italy', flag: '🇮🇹', lat: 41.9028, lon: 12.4964 },
-    trivia: 'Cutting over the snow-capped French Alps along a southeast trajectory.',
+  'sfo-tok': {
+    category: 'North Pacific Great Circle',
+    whyTitle: "WHY TOKYO IS NORTHWEST FROM SFO",
+    whyText: "On a flat map Tokyo looks due west, but Earth's curvature sends planes climbing northwest over Alaska and the Aleutians — saving over 1,000 km.",
   },
-  {
-    id: 'mad-lis',
-    category: 'Iberian Waypoint',
-    difficulty: 'Easy',
-    origin: { name: 'Madrid', code: 'MAD', country: 'Spain', flag: '🇪🇸', lat: 40.4168, lon: -3.7038 },
-    dest: { name: 'Lisbon', code: 'LIS', country: 'Portugal', flag: '🇵🇹', lat: 38.7223, lon: -9.1393 },
-    trivia: 'Flying straight toward the Atlantic coastline on a gentle west-southwest heading.',
+  'tok-sfo': {
+    category: 'Eastbound Pacific Arc',
+    whyTitle: "WHY TOKYO → SFO LAUNCHES NORTHEAST",
+    whyText: "Despite San Francisco sitting at nearly the same latitude as Tokyo, the great-circle path heads sharply northeast past Kamchatka and the Bering Sea.",
   },
-  {
-    id: 'rey-osl',
-    category: 'Nordic Ocean Pass',
-    difficulty: 'Normal',
-    origin: { name: 'Reykjavik', code: 'KEF', country: 'Iceland', flag: '🇮🇸', lat: 64.1466, lon: -21.9426 },
-    dest: { name: 'Oslo', code: 'OSL', country: 'Norway', flag: '🇳🇴', lat: 59.9139, lon: 10.7522 },
-    trivia: 'Across the Norwegian Sea from the volcanic rift towards Scandinavian fjords.',
-  },
-
-  // 2. Transpacific & Asia-Pacific
-  {
-    id: 'tok-syd',
-    category: 'Pacific Meridian',
-    difficulty: 'Normal',
-    origin: { name: 'Tokyo', code: 'HND', country: 'Japan', flag: '🇯🇵', lat: 35.6762, lon: 139.6503 },
-    dest: { name: 'Sydney', code: 'SYD', country: 'Australia', flag: '🇦🇺', lat: -33.8688, lon: 151.2093 },
-    trivia: 'Nearly due south with a slight eastern cant across Micronesia and the Coral Sea.',
-  },
-  {
-    id: 'lax-hnl',
-    category: 'Hawaiian Overwater',
-    difficulty: 'Normal',
-    origin: { name: 'Los Angeles', code: 'LAX', country: 'United States', flag: '🇺🇸', lat: 34.0522, lon: -118.2437 },
-    dest: { name: 'Honolulu', code: 'HNL', country: 'United States', flag: '🌺', lat: 21.3069, lon: -157.8583 },
-    trivia: 'Over 2,500 miles of unbroken Pacific Ocean on an ETOPS certified southwest corridor.',
-  },
-  {
-    id: 'sfo-tok',
-    category: 'North Pacific Arc',
-    difficulty: 'Tricky',
-    origin: { name: 'San Francisco', code: 'SFO', country: 'United States', flag: '🇺🇸', lat: 37.7749, lon: -122.4194 },
-    dest: { name: 'Tokyo', code: 'NRT', country: 'Japan', flag: '🇯🇵', lat: 35.6762, lon: 139.6503 },
-    trivia: 'Due to spherical curvature, planes launch northwest over Alaska and the Aleutians, not west!',
-  },
-  {
-    id: 'sin-syd',
-    category: 'Equatorial Crossing',
-    difficulty: 'Normal',
-    origin: { name: 'Singapore', code: 'SIN', country: 'Singapore', flag: '🇸🇬', lat: 1.3521, lon: 103.8198 },
-    dest: { name: 'Sydney', code: 'SYD', country: 'Australia', flag: '🇦🇺', lat: -33.8688, lon: 151.2093 },
-    trivia: 'Traversing the Indonesian archipelago and central Australian Outback on a southeast heading.',
-  },
-  {
-    id: 'hkg-dxb',
-    category: 'Silk Skyway',
-    difficulty: 'Normal',
-    origin: { name: 'Hong Kong', code: 'HKG', country: 'Hong Kong', flag: '🇭🇰', lat: 22.3193, lon: 114.1694 },
-    dest: { name: 'Dubai', code: 'DXB', country: 'United Arab Emirates', flag: '🇦🇪', lat: 25.2048, lon: 55.2708 },
-    trivia: 'Cruising west-northwest across Indochina, the Bay of Bengal, and northern India.',
-  },
-
-  // 3. Americas & Maritime Passages
-  {
-    id: 'mia-rio',
-    category: 'Pan-American Flight',
-    difficulty: 'Normal',
-    origin: { name: 'Miami', code: 'MIA', country: 'United States', flag: '🇺🇸', lat: 25.7617, lon: -80.1918 },
-    dest: { name: 'Rio de Janeiro', code: 'GIG', country: 'Brazil', flag: '🇧🇷', lat: -22.9068, lon: -43.1729 },
-    trivia: 'South America lies far further east than North America, giving a sharp southeast heading.',
-  },
-  {
-    id: 'pan-gal',
-    category: 'Pacific Convergence',
-    difficulty: 'Tricky',
-    origin: { name: 'Panama Canal', code: 'PAC', country: 'Panama', flag: '🇵🇦', lat: 8.9824, lon: -79.5199 },
-    dest: { name: 'Galapagos Islands', code: 'GPS', country: 'Ecuador', flag: '🐢', lat: -0.9538, lon: -90.9656 },
-    trivia: 'Sailing southwest from the Pacific mouth of the canal toward Darwin’s enchanted volcanic isles.',
-  },
-  {
-    id: 'bue-cpt',
-    category: 'South Atlantic Crossing',
-    difficulty: 'Tricky',
-    origin: { name: 'Buenos Aires', code: 'EZE', country: 'Argentina', flag: '🇦🇷', lat: -34.6037, lon: -58.3816 },
-    dest: { name: 'Cape Town', code: 'CPT', country: 'South Africa', flag: '🇿🇦', lat: -33.9249, lon: 18.4241 },
-    trivia: 'Traversing the Roaring Forties across the vast empty South Atlantic due east.',
-  },
-  {
-    id: 'anc-hnl',
-    category: 'Sub-Arctic to Tropics',
-    difficulty: 'Easy',
-    origin: { name: 'Anchorage', code: 'ANC', country: 'United States', flag: '🇺🇸', lat: 61.2181, lon: -149.9003 },
-    dest: { name: 'Honolulu', code: 'HNL', country: 'United States', flag: '🌺', lat: 21.3069, lon: -157.8583 },
-    trivia: 'Flying almost straight south down the 150th meridian into Polynesian trade winds.',
-  },
-  {
-    id: 'tor-hav',
-    category: 'North-South Corridor',
-    difficulty: 'Easy',
-    origin: { name: 'Toronto', code: 'YYZ', country: 'Canada', flag: '🇨🇦', lat: 43.6532, lon: -79.3832 },
-    dest: { name: 'Havana', code: 'HAV', country: 'Cuba', flag: '🇨🇺', lat: 23.1136, lon: -82.3666 },
-    trivia: 'Directly south across the eastern US seaboard to the Caribbean.',
-  },
-
-  // 4. Africa, Middle East & Indian Ocean
-  {
-    id: 'cai-cpt',
-    category: 'Cairo to Cape',
-    difficulty: 'Easy',
-    origin: { name: 'Cairo', code: 'CAI', country: 'Egypt', flag: '🇪🇬', lat: 30.0444, lon: 31.2357 },
-    dest: { name: 'Cape Town', code: 'CPT', country: 'South Africa', flag: '🇿🇦', lat: -33.9249, lon: 18.4241 },
-    trivia: 'The legendary trans-African axis heading almost directly south-southwest across the Great Rift Valley.',
-  },
-  {
-    id: 'dxb-sin',
-    category: 'Indian Ocean Highway',
-    difficulty: 'Normal',
-    origin: { name: 'Dubai', code: 'DXB', country: 'United Arab Emirates', flag: '🇦🇪', lat: 25.2048, lon: 55.2708 },
-    dest: { name: 'Singapore', code: 'SIN', country: 'Singapore', flag: '🇸🇬', lat: 1.3521, lon: 103.8198 },
-    trivia: 'Crossing the Arabian Sea and southern India along a steady southeast trajectory.',
-  },
-  {
-    id: 'gib-suez',
-    category: 'Mediterranean Spine',
-    difficulty: 'Easy',
-    origin: { name: 'Strait of Gibraltar', code: 'GIB', country: 'Gibraltar', flag: '🇬🇮', lat: 35.9805, lon: -5.3536 },
-    dest: { name: 'Suez Canal', code: 'SUZ', country: 'Egypt', flag: '🇪🇬', lat: 30.5852, lon: 32.2654 },
-    trivia: 'The historic maritime trade artery pointing east-southeast across the entire length of the Med.',
-  },
-  {
-    id: 'bom-nbo',
-    category: 'Monsoon Route',
-    difficulty: 'Normal',
-    origin: { name: 'Mumbai', code: 'BOM', country: 'India', flag: '🇮🇳', lat: 19.076, lon: 72.8777 },
-    dest: { name: 'Nairobi', code: 'NBO', country: 'Kenya', flag: '🇰🇪', lat: -1.2921, lon: 36.8219 },
-    trivia: 'The ancient dhow trade winds route navigating southwest across the Arabian Sea.',
-  },
-
-  // 5. Extreme & Polar Navigations
-  {
-    id: 'osl-sva',
-    category: 'Arctic Expedition',
-    difficulty: 'Easy',
-    origin: { name: 'Tromsø', code: 'TOS', country: 'Norway', flag: '🇳🇴', lat: 69.6492, lon: 18.9553 },
-    dest: { name: 'Longyearbyen', code: 'LYR', country: 'Svalbard', flag: '❄️', lat: 78.2232, lon: 15.6267 },
-    trivia: 'Due north past 78 degrees latitude into the high Arctic wilderness.',
-  },
-  {
-    id: 'pun-mcm',
-    category: 'Antarctic Gate',
-    difficulty: 'Tricky',
-    origin: { name: 'Punta Arenas', code: 'PUQ', country: 'Chile', flag: '🇨🇱', lat: -53.1638, lon: -70.9171 },
-    dest: { name: 'McMurdo Station', code: 'MCM', country: 'Antarctica', flag: '🇦🇶', lat: -77.846, lon: 166.668 },
-    trivia: 'Flying toward the South Magnetic Pole across the Drake Passage and Amundsen Sea.',
-  },
-  {
-    id: 'ber-tok',
-    category: 'Great Polar Circle',
-    difficulty: 'Hard',
-    origin: { name: 'Berlin', code: 'BER', country: 'Germany', flag: '🇩🇪', lat: 52.52, lon: 13.405 },
-    dest: { name: 'Tokyo', code: 'HND', country: 'Japan', flag: '🇯🇵', lat: 35.6762, lon: 139.6503 },
-    trivia: 'The great circle route launches northeast over Scandinavia and Siberia, not east!',
-  },
-  {
-    id: 'syd-scl',
+  'syd-scl': {
     category: 'Southern Ocean Corridor',
-    difficulty: 'Hard',
-    origin: { name: 'Sydney', code: 'SYD', country: 'Australia', flag: '🇦🇺', lat: -33.8688, lon: 151.2093 },
-    dest: { name: 'Santiago', code: 'SCL', country: 'Chile', flag: '🇨🇱', lat: -33.4489, lon: -70.6693 },
-    trivia: 'Flies southeast down toward Antarctica before turning back up northeast to Chile.',
+    whyTitle: "WHY THIS ISN'T DUE EAST",
+    whyText: "Flat maps show Sydney and Santiago on the same horizontal line, but the shortest path plunges southeast toward Antarctica before curving north to Chile.",
   },
-  {
-    id: 'jnb-per',
-    category: 'Roaring Forties Transit',
-    difficulty: 'Normal',
-    origin: { name: 'Johannesburg', code: 'JNB', country: 'South Africa', flag: '🇿🇦', lat: -26.2041, lon: 28.0473 },
-    dest: { name: 'Perth', code: 'PER', country: 'Australia', flag: '🇦🇺', lat: -31.9505, lon: 115.8605 },
-    trivia: 'A nonstop eastward sprint across thousands of miles of cold southern ocean.',
+  'scl-syd': {
+    category: 'Antarctic Rim Flight',
+    whyTitle: "WHY SANTIAGO → SYDNEY HEADS SOUTHWEST",
+    whyText: "Instead of heading west across the South Pacific, the spherical shortest path dips sharply southwest near the Antarctic ice shelf.",
   },
-];
+  'ber-tok': {
+    category: 'Eurasian Polar Arc',
+    whyTitle: "WHY BERLIN → TOKYO HEADS NORTHEAST",
+    whyText: "Flat maps suggest flying east across Asia, but near northern latitudes meridians converge — so the shortest path climbs northeast over Scandinavia and Siberia.",
+  },
+  'lon-lax': {
+    category: 'Polar Transatlantic',
+    whyTitle: "WHY LONDON → LA LAUNCHES NORTHWEST",
+    whyText: "Los Angeles is 17° south of London, yet flights depart sharply northwest over Iceland, Greenland, and northern Canada.",
+  },
+  'par-sfo': {
+    category: 'Sub-Arctic Crossing',
+    whyTitle: "WHY PARIS → SFO SKIMS GREENLAND",
+    whyText: "Earth's sphere pulls this route far north of a flat-map straight line, departing northwest over Scotland and Greenland.",
+  },
+  'mia-lim': {
+    category: 'South American Longitude Trap',
+    whyTitle: "WHY LIMA IS ALMOST DUE SOUTH OF MIAMI",
+    whyText: "Most people picture South America directly beneath North America — actually it sits far east! Lima lies slightly east of Miami's meridian.",
+  },
+  'nyc-lim': {
+    category: 'Pan-American Meridian',
+    whyTitle: "WHY LIMA IS DUE SOUTH OF NEW YORK",
+    whyText: "Peru sits on almost the exact same longitude as New York City (~75°W), making this a near-straight drop down the meridian.",
+  },
+  'mia-rio': {
+    category: 'Pan-American Corridor',
+    whyTitle: "SOUTH AMERICA LIES FAR EAST",
+    whyText: "Rio de Janeiro is nearly 37° of longitude east of Miami — almost halfway across the Atlantic — giving a steep southeast heading.",
+  },
+  'bue-cpt': {
+    category: 'South Atlantic Arc',
+    whyTitle: "WHY THE SOUTH ATLANTIC CURVES SOUTH",
+    whyText: "Buenos Aires and Cape Town sit at matching southern latitudes (~34°S), so the shortest spherical route bends southeast toward the Roaring Forties.",
+  },
+  'jnb-syd': {
+    category: 'Southern Indian Ocean',
+    whyTitle: "DIPPING TOWARD ANTARCTICA",
+    whyText: "At southern latitudes, great-circle paths arch south toward the pole — departing Johannesburg southeast rather than due east.",
+  },
+  'dxb-sfo': {
+    category: 'Ultra-Long-Haul Polar',
+    whyTitle: "OVER THE NORTH POLE FROM DUBAI",
+    whyText: "Dubai and San Francisco are nearly opposite in longitude across the northern hemisphere, so the shortest route launches almost straight north over the Arctic!",
+  },
+  'sin-nyc': {
+    category: "World's Longest Flight",
+    whyTitle: "WHY SINGAPORE → NYC HEADS DUE NORTH",
+    whyText: "Because Singapore and New York are ~178° apart in longitude, flying almost straight north over the Arctic is far shorter than going east or west.",
+  },
+  'chi-del': {
+    category: 'Cross-Polar Corridor',
+    whyTitle: "WHY CHICAGO → DELHI LAUNCHES NORTH-NORTHEAST",
+    whyText: "New Delhi sits nearly opposite Chicago around the northern globe, pulling the shortest arc straight over the Arctic Circle instead of across the Atlantic.",
+  },
+  'rey-tok': {
+    category: 'High-Arctic Transit',
+    whyTitle: "STRAIGHT OVER THE ARCTIC OCEAN",
+    whyText: "From Iceland at 64°N, the fastest way to Japan isn't east across Eurasia — it launches nearly north-northeast across the top of the planet!",
+  },
+  'mad-nyc': {
+    category: 'Iberian Atlantic Arc',
+    whyTitle: "WHY MADRID → NYC STARTS NORTHWEST",
+    whyText: "Madrid and New York share virtually the same latitude (~40°N), yet spherical geometry curves the shortest path northwest over Nova Scotia.",
+  },
+  'cai-cpt': {
+    category: 'Trans-African Spine',
+    whyTitle: "THE GREAT RIFT MERIDIAN",
+    whyText: "Cairo to Cape Town runs almost down a single north-south line across Africa, so the flat map and 3D globe closely agree.",
+  },
+  'pun-mcm': {
+    category: 'Antarctic Gate',
+    whyTitle: "APPROACHING THE SOUTH POLE",
+    whyText: "Crossing the Drake Passage toward Antarctica's McMurdo Station bends tightly around the southern polar cap.",
+  },
+};
 
-// Pre-calculate bearings and distances for all waypoints
-export const ENRICHED_WAYPOINTS = WAYPOINTS.map((wp) => {
-  const bearing = calculateInitialBearing(
-    wp.origin.lat,
-    wp.origin.lon,
-    wp.dest.lat,
-    wp.dest.lon
-  );
-  const distance = calculateGreatCircleDistance(
-    wp.origin.lat,
-    wp.origin.lon,
-    wp.dest.lat,
-    wp.dest.lon
-  );
-  const rhumbBearing = calculateRhumbBearing(
-    wp.origin.lat,
-    wp.origin.lon,
-    wp.dest.lat,
-    wp.dest.lon
-  );
-  const rhumbDistance = calculateRhumbDistance(
-    wp.origin.lat,
-    wp.origin.lon,
-    wp.dest.lat,
-    wp.dest.lon
-  );
-  const heading = getCompassHeading(bearing);
+// Infer an evocative corridor category when no curated override exists
+function inferCategory(origin, dest, distKm, trapDelta) {
+  if (trapDelta >= 25) return 'Mercator Trap Arc';
+  if (origin.region === 'Polar' || dest.region === 'Polar') return 'Polar Expedition';
+  if (origin.region === dest.region) return `${origin.region} Corridor`;
+  if (distKm >= 10000) return 'Ultra-Long-Haul Arc';
+  if (
+    (origin.region === 'North America' && dest.region === 'Europe') ||
+    (origin.region === 'Europe' && dest.region === 'North America')
+  ) {
+    return 'Transatlantic Corridor';
+  }
+  if (
+    (origin.region === 'North America' && (dest.region === 'Asia' || dest.region === 'Oceania')) ||
+    ((origin.region === 'Asia' || origin.region === 'Oceania') && dest.region === 'North America')
+  ) {
+    return 'Transpacific Arc';
+  }
+  if (origin.lat * dest.lat < 0) return 'Cross-Hemisphere Leg';
+  return 'Intercontinental Route';
+}
+
+// Dynamic Algorithmic "WHY" Explanation Generator with Curated Overrides
+export function generateWhyExplanation(origin, dest, gcBearing, rhumbBearing, gcDist, rhumbDist, routeId) {
+  const override = CURATED_CORRIDORS[routeId];
+  if (override) {
+    return {
+      title: override.whyTitle,
+      text: override.whyText,
+      category: override.category,
+    };
+  }
+
+  let delta = Math.abs(gcBearing - rhumbBearing);
+  if (delta > 180) delta = 360 - delta;
+  delta = Math.round(delta);
+
+  const extraKm = Math.max(0, rhumbDist - gcDist);
+  const midLat = (origin.lat + dest.lat) / 2;
+  const poleDir = midLat >= 0 ? 'north toward the Arctic' : 'south toward Antarctica';
+  const category = inferCategory(origin, dest, gcDist, delta);
+
+  if (delta < 12) {
+    return {
+      category,
+      title: 'TRUE SPHERICAL ALIGNMENT',
+      text: `Great-circle and flat-map bearings closely match here (Δ${delta}°). Departing ${origin.name} on ${formatDegrees(gcBearing)} (${getCompassHeading(gcBearing)}) points straight toward ${dest.name}.`,
+    };
+  }
+
+  if (delta >= 22) {
+    return {
+      category,
+      title: `MERCATOR TRAP: Δ${delta}° CURVE`,
+      text: `A flat map points ${formatDegrees(rhumbBearing)} (${getCompassHeading(rhumbBearing)}), but Earth's sphere bends the shortest path ${poleDir} to ${formatDegrees(gcBearing)} (${getCompassHeading(gcBearing)})${extraKm >= 100 ? `, saving ${extraKm.toLocaleString()} km` : ''}!`,
+    };
+  }
+
+  return {
+    category,
+    title: `SPHERICAL CURVE: Δ${delta}° OFFSET`,
+    text: `Flat maps suggest ${formatDegrees(rhumbBearing)} (${getCompassHeading(rhumbBearing)}), while the shortest spherical arc bends ${poleDir} to ${formatDegrees(gcBearing)} (${getCompassHeading(gcBearing)})${extraKm >= 50 ? `, saving ${extraKm.toLocaleString()} km` : ''}.`,
+  };
+}
+
+// Build a fully enriched corridor object from any two city objects
+export function buildCorridor(origin, dest, options = {}) {
+  const id = `${origin.id}-${dest.id}`;
+  const trueBearing = calculateInitialBearing(origin.lat, origin.lon, dest.lat, dest.lon);
+  const distanceKm = calculateGreatCircleDistance(origin.lat, origin.lon, dest.lat, dest.lon);
+  const rhumbBearing = calculateRhumbBearing(origin.lat, origin.lon, dest.lat, dest.lon);
+  const rhumbDistanceKm = calculateRhumbDistance(origin.lat, origin.lon, dest.lat, dest.lon);
+  const heading = getCompassHeading(trueBearing);
   const rhumbHeading = getCompassHeading(rhumbBearing);
-  
-  let trapDelta = Math.abs(bearing - rhumbBearing);
+
+  let trapDelta = Math.abs(trueBearing - rhumbBearing);
   if (trapDelta > 180) trapDelta = 360 - trapDelta;
   trapDelta = Math.round(trapDelta * 10) / 10;
 
-  const why = generateWhyExplanation(wp, bearing, rhumbBearing, distance, rhumbDistance);
+  const why = generateWhyExplanation(
+    origin,
+    dest,
+    trueBearing,
+    rhumbBearing,
+    distanceKm,
+    rhumbDistanceKm,
+    id
+  );
 
   return {
-    ...wp,
-    trueBearing: bearing,
-    distanceKm: distance,
+    id,
+    category: options.category || why.category,
+    difficulty: options.difficulty || (trapDelta >= 22 ? 'Hard' : distanceKm >= 6000 ? 'Tricky' : 'Normal'),
+    isBossArc: Boolean(options.isBossArc),
+    origin,
+    dest,
+    trueBearing,
+    distanceKm,
     heading,
     rhumbBearing,
-    rhumbDistanceKm: rhumbDistance,
+    rhumbDistanceKm,
     rhumbHeading,
     mercatorTrapDelta: trapDelta,
     isMercatorTrap: trapDelta >= 15,
     whyTitle: why.title,
     whyText: why.text,
   };
-});
-
-export const ROUNDS_PER_DAILY = 5;
-
-// Deterministic daily waypoint selector
-export function getDailyWaypoints(seed) {
-  const indices = [];
-  const total = ENRICHED_WAYPOINTS.length;
-  let currentSeed = Math.abs(seed) || 42;
-
-  // Simple LCG pseudo-random generator
-  const prng = () => {
-    currentSeed = (currentSeed * 1664525 + 1013904223) % 4294967296;
-    return currentSeed / 4294967296;
-  };
-
-  const pool = [...Array(total).keys()];
-  for (let i = 0; i < ROUNDS_PER_DAILY; i++) {
-    const pickIdx = Math.floor(prng() * pool.length);
-    indices.push(pool.splice(pickIdx, 1)[0]);
-  }
-
-  return indices.map((idx) => ENRICHED_WAYPOINTS[idx]);
 }
 
-// Random waypoint for blitz mode
-export function getRandomWaypoint(excludeId = null) {
-  const candidates = excludeId
-    ? ENRICHED_WAYPOINTS.filter((w) => w.id !== excludeId)
-    : ENRICHED_WAYPOINTS;
-  const idx = Math.floor(Math.random() * candidates.length);
-  return candidates[idx];
+// Legacy curated 24 routes kept exported for backward compatibility
+const LEGACY_PAIRS = [
+  ['nyc', 'lon'], ['lon', 'par'], ['par', 'rom'], ['mad', 'lis'], ['rey', 'osl'],
+  ['tok', 'syd'], ['lax', 'hnl'], ['sfo', 'tok'], ['sin', 'syd'], ['hkg', 'dxb'],
+  ['mia', 'rio'], ['pan', 'gal'], ['bue', 'cpt'], ['anc', 'hnl'], ['tor', 'hav'],
+  ['cai', 'cpt'], ['dxb', 'sin'], ['gib', 'cai'], ['bom', 'nbo'], ['tos', 'lyr'],
+  ['puq', 'mcm'], ['ber', 'tok'], ['syd', 'scl'], ['jnb', 'per'],
+];
+
+export const WAYPOINTS = LEGACY_PAIRS
+  .map(([a, b]) => [CITY_BY_ID[a], CITY_BY_ID[b]])
+  .filter(([a, b]) => a && b)
+  .map(([a, b]) => buildCorridor(a, b));
+
+export const ENRICHED_WAYPOINTS = WAYPOINTS;
+
+export const ROUNDS_PER_DAILY = 5;
+export const DAILY_MAX_SCORE = ROUNDS_PER_DAILY * 1000;
+
+// Deterministic Daily Puzzle Number (#1 = 2026-11-27 launch date)
+const LAUNCH_EPOCH_UTC = Date.UTC(2026, 10, 27); // Nov 27, 2026
+export function getBearingsPuzzleNumber(dateKey = null) {
+  const key = typeof dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateKey)
+    ? dateKey
+    : getTodayUtcKey();
+  const [y, m, d] = key.split('-').map(Number);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diffDays = Math.floor((targetUtc - LAUNCH_EPOCH_UTC) / 86400000);
+  return Math.max(1, diffDays + 1);
+}
+
+// Pick one corridor matching a predicate using deterministic PRNG without reusing cities
+function pickConstrainedCorridor(prng, usedCityIds, predicate, maxAttempts = 600) {
+  const n = CITIES.length;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const oIdx = Math.floor(prng() * n);
+    const dIdx = Math.floor(prng() * n);
+    if (oIdx === dIdx) continue;
+
+    const origin = CITIES[oIdx];
+    const dest = CITIES[dIdx];
+    if (usedCityIds.has(origin.id) || usedCityIds.has(dest.id)) continue;
+
+    const dist = calculateGreatCircleDistance(origin.lat, origin.lon, dest.lat, dest.lon);
+    if (dist < 500 || dist > 18200) continue; // Avoid ultra-short hops & antipodal ambiguity
+
+    const trueBearing = calculateInitialBearing(origin.lat, origin.lon, dest.lat, dest.lon);
+    const rhumbBearing = calculateRhumbBearing(origin.lat, origin.lon, dest.lat, dest.lon);
+    let trapDelta = Math.abs(trueBearing - rhumbBearing);
+    if (trapDelta > 180) trapDelta = 360 - trapDelta;
+
+    if (predicate({ origin, dest, dist, trapDelta })) {
+      usedCityIds.add(origin.id);
+      usedCityIds.add(dest.id);
+      return { origin, dest };
+    }
+  }
+  return null;
+}
+
+// Deterministic paced 5-arc daily selector across 125+ cities (15,000+ corridors)
+// Arc 1: Warmup | Arc 2: Continental | Arc 3: Cross-Oceanic | Arc 4: Long-Haul | Arc 5: MERCATOR BOSS
+export function getDailyWaypoints(seed) {
+  const numericSeed = Number.isFinite(Number(seed)) && Number(seed) !== 0 ? Math.abs(Math.floor(Number(seed))) : 20261127;
+  // Salt the seed specifically for Bearings v2 procedural generator
+  const prng = createLocalPRNG(numericSeed ^ 0x5be0cd19);
+  const usedCityIds = new Set();
+
+  const slots = [
+    {
+      label: 'Easy',
+      isBossArc: false,
+      predicate: ({ origin, dest, dist, trapDelta }) =>
+        origin.tier === 1 && dest.tier === 1 && dist >= 700 && dist <= 3400 && trapDelta < 12,
+      fallback: ({ dist }) => dist >= 600 && dist <= 4500,
+    },
+    {
+      label: 'Normal',
+      isBossArc: false,
+      predicate: ({ origin, dest, dist, trapDelta }) =>
+        (origin.tier === 1 || dest.tier === 1) && dist >= 2400 && dist <= 6200 && trapDelta < 18,
+      fallback: ({ dist }) => dist >= 2000 && dist <= 7000,
+    },
+    {
+      label: 'Normal',
+      isBossArc: false,
+      predicate: ({ origin, dest, dist }) =>
+        origin.region !== dest.region && dist >= 4500 && dist <= 9800,
+      fallback: ({ dist }) => dist >= 4000 && dist <= 11000,
+    },
+    {
+      label: 'Tricky',
+      isBossArc: false,
+      predicate: ({ origin, dest, dist, trapDelta }) =>
+        origin.region !== dest.region &&
+        dist >= 6500 &&
+        dist <= 15000 &&
+        (origin.lat * dest.lat < 0 || trapDelta >= 14),
+      fallback: ({ dist }) => dist >= 5500 && dist <= 16000,
+    },
+    {
+      label: 'Boss',
+      isBossArc: true,
+      predicate: ({ origin, dest, dist, trapDelta }) =>
+        (origin.tier === 1 || dest.tier === 1) && dist >= 5200 && dist <= 16500 && trapDelta >= 24,
+      fallback: ({ dist, trapDelta }) => dist >= 4500 && trapDelta >= 22,
+    },
+  ];
+
+  const deck = [];
+  for (const slot of slots) {
+    let pair =
+      pickConstrainedCorridor(prng, usedCityIds, slot.predicate, 900) ||
+      pickConstrainedCorridor(prng, usedCityIds, slot.fallback, 600) ||
+      pickConstrainedCorridor(prng, usedCityIds, () => true, 300);
+
+    if (!pair) {
+      // Absolute failsafe (should never happen with 125 cities)
+      const fallbackWp = WAYPOINTS[deck.length % WAYPOINTS.length];
+      pair = { origin: fallbackWp.origin, dest: fallbackWp.dest };
+    }
+
+    deck.push(
+      buildCorridor(pair.origin, pair.dest, {
+        difficulty: slot.label,
+        isBossArc: slot.isBossArc,
+        category: slot.isBossArc ? 'MERCATOR BOSS ARC' : undefined,
+      })
+    );
+  }
+
+  return deck;
+}
+
+// Dynamic random corridor for Time Challenge / Blitz (excludes recent route & cities)
+export function getRandomWaypoint(excludeId = null, recentCityIds = []) {
+  const recentSet = new Set(recentCityIds);
+  const preferBoss = Math.random() < 0.28;
+
+  for (let attempt = 0; attempt < 250; attempt++) {
+    const oIdx = Math.floor(Math.random() * CITIES.length);
+    const dIdx = Math.floor(Math.random() * CITIES.length);
+    if (oIdx === dIdx) continue;
+
+    const origin = CITIES[oIdx];
+    const dest = CITIES[dIdx];
+    const id = `${origin.id}-${dest.id}`;
+    if (id === excludeId) continue;
+    if (recentSet.has(origin.id) || recentSet.has(dest.id)) continue;
+
+    // Keep Blitz snappy & recognizable: at least one Tier-1 city
+    if (origin.tier > 1 && dest.tier > 1) continue;
+
+    const dist = calculateGreatCircleDistance(origin.lat, origin.lon, dest.lat, dest.lon);
+    if (dist < 650 || dist > 17500) continue;
+
+    const corridor = buildCorridor(origin, dest);
+    if (preferBoss && corridor.mercatorTrapDelta < 20 && attempt < 120) continue;
+    return corridor;
+  }
+
+  // Fallback
+  const candidates = excludeId ? WAYPOINTS.filter((w) => w.id !== excludeId) : WAYPOINTS;
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }

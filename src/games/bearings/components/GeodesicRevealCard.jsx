@@ -1,5 +1,11 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import d3 from '../utils/d3';
+import {
+  geoOrthographic,
+  geoEquirectangular,
+  geoPath,
+  geoGraticule,
+  geoDistance,
+} from 'd3-geo';
 import { WORLD_LAND_110M } from '../datasets/worldLand110m';
 import {
   formatDegrees,
@@ -7,154 +13,279 @@ import {
   interpolateRhumbLinePoints,
 } from '../datasets/waypoints';
 import { Globe, Map, Plane, Sparkles } from 'lucide-react';
+import { trackEvent } from '../../../shared/analytics/analyticsService';
+import { soundEngine } from '../../../shared/audio/soundEngine';
+
+const GRATICULE_GEOJSON = geoGraticule().step([30, 30])();
+const EQUATOR_GEOJSON = { type: 'LineString', coordinates: [[-180, 0], [180, 0]] };
 
 export function GeodesicRevealCard({ waypoint }) {
-  const svgRef = useRef(null);
+  const canvasRef = useRef(null);
   const [viewMode, setViewMode] = useState('globe'); // 'globe' | 'flat'
   const animFrameRef = useRef(null);
 
-  // Direct DOM refs for 60-120fps native rendering with 0 React re-render thrashing
-  const landPathRef = useRef(null);
-  const graticulePathRef = useRef(null);
-  const equatorPathRef = useRef(null);
-  const gcPathRef = useRef(null);
-  const rhumbPathRef = useRef(null);
-  const origPinRef = useRef(null);
-  const destPinRef = useRef(null);
+  // Interactive drag-to-spin state stored in refs for 0 React re-renders during drag/animation
+  const dragStateRef = useRef({
+    isDragging: false,
+    lastX: 0,
+    lastY: 0,
+    yaw: 0,
+    pitch: 0,
+    userInteracted: false,
+  });
+
+  // Reset view mode when waypoint changes
+  useEffect(() => {
+    setViewMode('globe');
+    dragStateRef.current.userInteracted = false;
+  }, [waypoint?.id]);
 
   const toggleViewMode = useCallback(() => {
-    setViewMode((prev) => (prev === 'globe' ? 'flat' : 'globe'));
-  }, []);
+    soundEngine.playTap();
+    setViewMode((prev) => {
+      const next = prev === 'globe' ? 'flat' : 'globe';
+      try {
+        trackEvent('bearings_globe_toggle', {
+          view_mode: next,
+          route_id: waypoint?.id || 'unknown',
+          is_mercator_trap: Boolean(waypoint?.isMercatorTrap),
+        });
+      } catch {}
+      return next;
+    });
+  }, [waypoint]);
+
+  const handleGlobePointerDown = (e) => {
+    if (viewMode !== 'globe') return;
+    e.stopPropagation();
+    dragStateRef.current.isDragging = true;
+    dragStateRef.current.userInteracted = true;
+    dragStateRef.current.lastX = e.clientX;
+    dragStateRef.current.lastY = e.clientY;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handleGlobePointerMove = (e) => {
+    if (!dragStateRef.current.isDragging || viewMode !== 'globe') return;
+    e.stopPropagation();
+    const dx = e.clientX - dragStateRef.current.lastX;
+    const dy = e.clientY - dragStateRef.current.lastY;
+    dragStateRef.current.lastX = e.clientX;
+    dragStateRef.current.lastY = e.clientY;
+
+    dragStateRef.current.yaw += dx * 1.1;
+    dragStateRef.current.pitch = Math.max(-75, Math.min(75, dragStateRef.current.pitch - dy * 1.1));
+  };
+
+  const handleGlobePointerUp = (e) => {
+    if (!dragStateRef.current.isDragging) return;
+    e.stopPropagation();
+    dragStateRef.current.isDragging = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
 
   useEffect(() => {
-    if (!waypoint) return;
+    if (!waypoint || !canvasRef.current) return;
 
-    const width = 100;
-    const height = 100;
-    const radius = 46;
-    const cx = width / 2;
-    const cy = height / 2;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const cssSize = 104;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = cssSize * dpr;
+    canvas.height = cssSize * dpr;
+
+    const cx = cssSize / 2;
+    const cy = cssSize / 2;
+    const radius = 48;
 
     const lon1 = waypoint.origin.lon;
     const lat1 = waypoint.origin.lat;
     let lon2 = waypoint.dest.lon;
     const lat2 = waypoint.dest.lat;
 
-    // Normalize for 180° meridian wrap
+    // Normalize across the 180° dateline for route midpoint calculation
     let dLon = lon2 - lon1;
     if (dLon > 180) lon2 -= 360;
     if (dLon < -180) lon2 += 360;
 
     const midLon = (lon1 + lon2) / 2;
     const midLat = (lat1 + lat2) / 2;
+    const initialPitch = Math.max(-45, Math.min(45, -midLat * 0.78));
 
-    // Pitch tilted toward route latitude (clamped to prevent gimbal flipping)
-    const pitch = Math.max(-40, Math.min(40, -midLat * 0.75));
+    dragStateRef.current.yaw = -midLon - 12;
+    dragStateRef.current.pitch = initialPitch;
 
-    // Great Circle and Rhumb line GeoJSONs
-    const gcCoords = interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, 80);
+    const gcCoords = interpolateGreatCirclePoints(lat1, lon1, lat2, lon2, 72);
     const gcGeoJSON = { type: 'LineString', coordinates: gcCoords };
 
-    const rhumbCoords = interpolateRhumbLinePoints(lat1, lon1, lat2, lon2, 80);
+    const rhumbCoords = interpolateRhumbLinePoints(lat1, lon1, lat2, lon2, 72);
     const rhumbGeoJSON = { type: 'LineString', coordinates: rhumbCoords };
 
-    const graticuleGeoJSON = d3.geoGraticule().step([30, 30])();
-    const equatorGeoJSON = { type: 'LineString', coordinates: [[-180, 0], [180, 0]] };
+    // Reusable projection instances (zero allocations inside RAF loop!)
+    const orthoProjection = geoOrthographic()
+      .scale(radius)
+      .translate([cx, cy])
+      .clipAngle(90);
+
+    const flatProjection = geoEquirectangular()
+      .scale(22)
+      .translate([cx, cy])
+      .rotate([-midLon, 0])
+      .center([0, Math.max(-45, Math.min(45, midLat * 0.6))]);
+
+    const drawScene = (projection, isGlobe) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssSize, cssSize);
+
+      // Clip to circular instrument lens
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.clip();
+
+      // 1. Ocean fill
+      if (isGlobe) {
+        const oceanGrad = ctx.createRadialGradient(cx - 8, cy - 8, 4, cx, cy, radius + 4);
+        oceanGrad.addColorStop(0, '#121826');
+        oceanGrad.addColorStop(0.65, '#0b0f18');
+        oceanGrad.addColorStop(1, '#05070b');
+        ctx.fillStyle = oceanGrad;
+      } else {
+        ctx.fillStyle = '#090d14';
+      }
+      ctx.fillRect(0, 0, cssSize, cssSize);
+
+      const pathGen = geoPath(projection, ctx);
+
+      // 2. Graticule
+      ctx.beginPath();
+      pathGen(GRATICULE_GEOJSON);
+      ctx.strokeStyle = '#1e2536';
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+
+      // 3. Equator highlight
+      ctx.beginPath();
+      pathGen(EQUATOR_GEOJSON);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+
+      // 4. Continents
+      ctx.beginPath();
+      pathGen(WORLD_LAND_110M);
+      ctx.fillStyle = '#1a2030';
+      ctx.fill();
+      ctx.strokeStyle = '#313a52';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+
+      // 5. Dashed Sky-Blue Flat Rhumb Line
+      ctx.save();
+      ctx.beginPath();
+      pathGen(rhumbGeoJSON);
+      ctx.setLineDash([3, 2.5]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      // 6. Glowing Orange Great-Circle Geodesic Arc
+      ctx.save();
+      ctx.beginPath();
+      pathGen(gcGeoJSON);
+      ctx.shadowColor = '#ff5722';
+      ctx.shadowBlur = 7;
+      ctx.strokeStyle = '#ff5722';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      // 7. Origin (Orange) & Destination (Sky Blue) Pins
+      const centerLonLat = isGlobe
+        ? [-dragStateRef.current.yaw, -dragStateRef.current.pitch]
+        : null;
+
+      const drawPin = (lon, lat, fill) => {
+        if (isGlobe && centerLonLat && geoDistance([lon, lat], centerLonLat) >= Math.PI / 2) {
+          return;
+        }
+        const pt = projection([lon, lat]);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return;
+
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 5, 0, Math.PI * 2);
+        ctx.fillStyle = fill === '#ff5722' ? 'rgba(255, 87, 34, 0.3)' : 'rgba(56, 189, 248, 0.3)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      };
+
+      drawPin(lon1, lat1, '#ff5722');
+      drawPin(waypoint.dest.lon, waypoint.dest.lat, '#38bdf8');
+
+      // 8. Atmosphere Rim Corona (Globe mode)
+      if (isGlobe) {
+        const rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.78, cx, cy, radius);
+        rimGrad.addColorStop(0, 'rgba(255, 87, 34, 0)');
+        rimGrad.addColorStop(1, 'rgba(255, 87, 34, 0.28)');
+        ctx.fillStyle = rimGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer lens border
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 0.5, 0, Math.PI * 2);
+      ctx.strokeStyle = isGlobe ? 'rgba(255, 87, 34, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.restore();
+    };
 
     if (viewMode === 'flat') {
-      // Flat Mercator / Equirectangular View
-      const projection = d3.geoEquirectangular()
-        .scale(22)
-        .translate([cx, cy])
-        .center([midLon, midLat]);
-
-      const pathGen = d3.geoPath().projection(projection);
-
-      if (landPathRef.current) landPathRef.current.setAttribute('d', pathGen(WORLD_LAND_110M) || '');
-      if (graticulePathRef.current) graticulePathRef.current.setAttribute('d', pathGen(graticuleGeoJSON) || '');
-      if (equatorPathRef.current) equatorPathRef.current.setAttribute('d', pathGen(equatorGeoJSON) || '');
-      if (gcPathRef.current) gcPathRef.current.setAttribute('d', pathGen(gcGeoJSON) || '');
-      if (rhumbPathRef.current) rhumbPathRef.current.setAttribute('d', pathGen(rhumbGeoJSON) || '');
-
-      const p1 = projection([lon1, lat1]);
-      const p2 = projection([waypoint.dest.lon, waypoint.dest.lat]);
-
-      if (origPinRef.current && p1) {
-        origPinRef.current.setAttribute('transform', `translate(${p1[0]}, ${p1[1]})`);
-        origPinRef.current.style.display = 'block';
-      }
-      if (destPinRef.current && p2) {
-        destPinRef.current.setAttribute('transform', `translate(${p2[0]}, ${p2[1]})`);
-        destPinRef.current.style.display = 'block';
-      }
+      drawScene(flatProjection, false);
       return;
     }
 
-    // =========================================================================
-    // GLOBE 1: PURE SVG ORTHOGRAPHIC WITH NATURAL ROTATION & ARC SLOWDOWN
-    // =========================================================================
-    let yaw = -midLon - 10; // Start facing the route
-
+    // Smooth 60fps Canvas Orthographic Globe with smart arc slowdown + drag override
     const renderFrame = () => {
-      // Natural Earth rotation: spins steadily from West to East (yaw decrements in D3)
-      // Calculate angular distance between camera center and route center
-      const viewLon = ((-yaw % 360) + 360) % 360;
-      const targetLon = ((midLon % 360) + 360) % 360;
-      let diff = Math.abs(viewLon - targetLon);
-      if (diff > 180) diff = 360 - diff;
+      if (!dragStateRef.current.isDragging) {
+        const viewLon = ((-dragStateRef.current.yaw % 360) + 360) % 360;
+        const targetLon = ((midLon % 360) + 360) % 360;
+        let diff = Math.abs(viewLon - targetLon);
+        if (diff > 180) diff = 360 - diff;
 
-      // Dynamic rotation speed: slow inspection over the arc (0.12°), fast transit when off-screen (up to 2.2°)
-      let speed;
-      if (diff < 70) {
-        // On-screen inspection zone: smooth ramp from 0.12° at dead-center up to 0.65° near edge
-        const t = diff / 70;
-        speed = 0.12 + 0.53 * (1 - Math.cos((t * Math.PI) / 2));
-      } else {
-        // Off-screen transit zone: ramps up to 2.2° on the back of the globe so the route returns briskly
-        const t = (diff - 70) / 110;
-        speed = 0.65 + 1.55 * Math.sin((t * Math.PI) / 2);
-      }
-      yaw += speed;
-
-      const projection = d3.geoOrthographic()
-        .scale(radius)
-        .translate([cx, cy])
-        .rotate([yaw, pitch])
-        .clipAngle(90);
-
-      const pathGen = d3.geoPath().projection(projection);
-
-      // Update SVG path geometries directly via DOM (0 virtual DOM overhead)
-      if (landPathRef.current) landPathRef.current.setAttribute('d', pathGen(WORLD_LAND_110M) || '');
-      if (graticulePathRef.current) graticulePathRef.current.setAttribute('d', pathGen(graticuleGeoJSON) || '');
-      if (equatorPathRef.current) equatorPathRef.current.setAttribute('d', pathGen(equatorGeoJSON) || '');
-      if (gcPathRef.current) gcPathRef.current.setAttribute('d', pathGen(gcGeoJSON) || '');
-      if (rhumbPathRef.current) rhumbPathRef.current.setAttribute('d', pathGen(rhumbGeoJSON) || '');
-
-      // Check visibility of city pins on front hemisphere
-      const origVisible = d3.geoDistance([lon1, lat1], [-yaw, -pitch]) < Math.PI / 2;
-      const destVisible = d3.geoDistance([waypoint.dest.lon, waypoint.dest.lat], [-yaw, -pitch]) < Math.PI / 2;
-
-      const p1 = projection([lon1, lat1]);
-      const p2 = projection([waypoint.dest.lon, waypoint.dest.lat]);
-
-      if (origPinRef.current) {
-        if (origVisible && p1) {
-          origPinRef.current.setAttribute('transform', `translate(${p1[0]}, ${p1[1]})`);
-          origPinRef.current.style.display = 'block';
+        let speed;
+        if (dragStateRef.current.userInteracted) {
+          speed = 0.16; // Gentle drift after manual spin
+        } else if (diff < 70) {
+          const t = diff / 70;
+          speed = 0.12 + 0.48 * (1 - Math.cos((t * Math.PI) / 2));
         } else {
-          origPinRef.current.style.display = 'none';
+          const t = (diff - 70) / 110;
+          speed = 0.6 + 1.45 * Math.sin((t * Math.PI) / 2);
         }
+        dragStateRef.current.yaw += speed;
       }
 
-      if (destPinRef.current) {
-        if (destVisible && p2) {
-          destPinRef.current.setAttribute('transform', `translate(${p2[0]}, ${p2[1]})`);
-          destPinRef.current.style.display = 'block';
-        } else {
-          destPinRef.current.style.display = 'none';
-        }
-      }
+      orthoProjection.rotate([dragStateRef.current.yaw, dragStateRef.current.pitch]);
+      drawScene(orthoProjection, true);
 
       animFrameRef.current = requestAnimationFrame(renderFrame);
     };
@@ -172,163 +303,91 @@ export function GeodesicRevealCard({ waypoint }) {
   if (!waypoint) return null;
 
   return (
-    <div className="absolute inset-0 z-20 rounded-2xl bg-[#0f1117]/95 backdrop-blur-md border-orange-500/50 shadow-2xl p-2.5 flex items-center gap-3 overflow-hidden animate-fadeIn select-none h-[100%]">
-      {/* Left: Globe 1 Pure SVG from interactive-rotating-globe-mockup.html */}
-      <div
-        // onClick={toggleViewMode}
-        className="relative w-[80px] h-[80px] shrink-0 rounded-full overflow-hidden border border-orange-500/40 shadow-inner bg-[#07090e] group"
-        title="Tap to toggle between 3D Globe and Flat Mercator view"
-      >
-        <svg
-          ref={svgRef}
-          viewBox="0 0 100 100"
-          className="w-full h-full transition-transform duration-300 overflow-visible"
+    <div className="w-full rounded-2xl bg-[#11131a] border border-orange-500/40 shadow-xl p-3 flex items-center gap-3 animate-fadeIn select-none">
+      {/* Left: Interactive 60fps Canvas Globe / Flat Projection + Toggle */}
+      <div className="flex flex-col items-center gap-1.5 shrink-0">
+        <div
+          onPointerDown={handleGlobePointerDown}
+          onPointerMove={handleGlobePointerMove}
+          onPointerUp={handleGlobePointerUp}
+          onPointerCancel={handleGlobePointerUp}
+          className={`relative w-[104px] h-[104px] rounded-full overflow-hidden bg-[#07090e] shadow-inner touch-none ${
+            viewMode === 'globe' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+          }`}
+          title={viewMode === 'globe' ? 'Drag to rotate 3D globe' : 'Flat equirectangular projection'}
         >
-          <defs>
-            {/* Ocean Radial Gradient */}
-            <radialGradient id="reveal-ocean-grad" cx="45%" cy="45%" r="60%">
-              <stop offset="60%" stopColor="#0e121a" />
-              <stop offset="100%" stopColor="#06080c" />
-            </radialGradient>
-
-            {/* Atmosphere Rim Glow */}
-            <radialGradient id="reveal-rim-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="85%" stopColor="#ff5722" stopOpacity="0" />
-              <stop offset="100%" stopColor="#ff5722" stopOpacity="0.3" />
-            </radialGradient>
-
-            {/* Geodesic Arc Glow Filter */}
-            <filter id="svg-glow-arc" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="0" stdDeviation="1.5" floodColor="#ff5722" floodOpacity="0.9" />
-              <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#ff5722" floodOpacity="0.6" />
-            </filter>
-          </defs>
-
-          {/* Base Ocean Circle */}
-          <circle
-            cx="50"
-            cy="50"
-            r="46"
-            fill={viewMode === 'globe' ? 'url(#reveal-ocean-grad)' : '#0a0d13'}
-            stroke="#262833"
-            strokeWidth="1.2"
+          <canvas
+            ref={canvasRef}
+            className="w-[104px] h-[104px] block"
           />
+        </div>
 
-          {/* Graticule Grid */}
-          <path ref={graticulePathRef} fill="none" stroke="#1e2430" strokeWidth="0.6" />
-
-          {/* Equator Highlight */}
-          <path ref={equatorPathRef} fill="none" stroke="#334155" strokeWidth="0.8" />
-
-          {/* Actual Continents (world-atlas 110m) */}
-          <path ref={landPathRef} fill="#171b26" stroke="#2b3245" strokeWidth="0.5" />
-
-          {/* Dashed Sky-Blue Rhumb Line */}
-          <path
-            ref={rhumbPathRef}
-            fill="none"
-            stroke="#38bdf8"
-            strokeWidth="1.4"
-            strokeDasharray="2.5,2.5"
-            strokeOpacity="0.85"
-          />
-
-          {/* Bold Glowing Orange Great-Circle Geodesic Arc */}
-          <path
-            ref={gcPathRef}
-            fill="none"
-            stroke="#ff5722"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            filter="url(#svg-glow-arc)"
-          />
-
-          {/* Origin City Pin (Orange) */}
-          <g ref={origPinRef} style={{ display: 'none' }}>
-            <circle r="4" fill="#ff5722" opacity="0.35" className="animate-ping" />
-            <circle r="2.8" fill="#ff5722" stroke="#ffffff" strokeWidth="1" />
-            {/* <text
-              y="-5"
-              textAnchor="middle"
-              className="fill-white font-mono text-[7px] font-bold"
-            >
-              {waypoint.origin.code}
-            </text> */}
-          </g>
-
-          {/* Destination City Pin (Sky Blue) */}
-          <g ref={destPinRef} style={{ display: 'none' }}>
-            <circle r="4" fill="#38bdf8" opacity="0.35" className="animate-ping" />
-            <circle r="2.8" fill="#38bdf8" stroke="#ffffff" strokeWidth="1" />
-            {/* <text
-              y="9"
-              textAnchor="middle"
-              className="fill-white font-mono text-[7px] font-bold"
-            >
-              {waypoint.dest.code}
-            </text> */}
-          </g>
-
-          {/* Atmosphere Corona Rim (Globe Mode Only) */}
-          {viewMode === 'globe' && (
-            <circle
-              cx="50"
-              cy="50"
-              r="46"
-              fill="url(#reveal-rim-glow)"
-              pointerEvents="none"
-            />
-          )}
-        </svg>
-
-        {/* Mode Indicator Pill */}
-        {/* <div className="absolute bottom-1 inset-x-0 text-center text-[7px] font-mono text-orange-400 font-bold tracking-tight bg-black/60 py-0.5 flex items-center justify-center gap-1">
+        <button
+          type="button"
+          onClick={toggleViewMode}
+          className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border flex items-center gap-1 transition-all active:scale-95 ${
+            viewMode === 'globe'
+              ? 'bg-orange-500/15 border-orange-500/40 text-orange-300 hover:bg-orange-500/25'
+              : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
+          }`}
+        >
           {viewMode === 'globe' ? (
             <>
-              <Globe className="w-2.5 h-2.5 text-orange-400" />
-              <span>3D ARC</span>
+              <Globe className="w-2.5 h-2.5" />
+              <span>3D • Flat?</span>
             </>
           ) : (
             <>
-              <Map className="w-2.5 h-2.5 text-sky-400" />
-              <span>FLAT MAP</span>
+              <Map className="w-2.5 h-2.5" />
+              <span>Flat • 3D?</span>
             </>
           )}
-        </div> */}
+        </button>
       </div>
 
-      {/* Center & Right: Simple English "WHY" Explanation */}
-      <div className="flex-1 min-w-0 flex flex-col justify-between h-full py-0.5 text-left">
+      {/* Right: Why Explanation + Arc vs Flat Telemetry */}
+      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 text-left">
         <div>
-          <div className="flex items-center justify-between gap-1 mb-0.5">
-            <span className="text-[10px] font-black font-mono uppercase text-orange-400 truncate flex items-center gap-1">
-              <Plane className="w-3 h-3 text-orange-400 shrink-0" />
-              <span>3D View</span>
-              {/* <span>{waypoint.whyTitle || "WHY THIS ISN'T EAST"}</span> */}
+          <div className="flex items-center justify-between gap-1.5 mb-1 flex-wrap">
+            <span className="text-[10px] font-black font-mono uppercase text-orange-400 flex items-center gap-1 leading-tight">
+              {waypoint.isBossArc ? (
+                <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
+              ) : (
+                <Plane className="w-3 h-3 text-orange-400 shrink-0" />
+              )}
+              <span className="truncate">{waypoint.whyTitle || 'SPHERICAL GEODESIC'}</span>
             </span>
-            {/* {waypoint.isMercatorTrap && (
-              <span className="text-[8px] font-mono px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 font-bold border border-orange-500/30 shrink-0">
-                Δ{waypoint.mercatorTrapDelta}° TRAP
+
+            {waypoint.isMercatorTrap && (
+              <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 font-bold border border-orange-500/35 shrink-0">
+                Δ{Math.round(waypoint.mercatorTrapDelta)}° TRAP
               </span>
-            )} */}
+            )}
           </div>
-          <p className="text-[10px] text-slate-300 leading-snug font-sans">
-            {waypoint.whyText} 
+
+          <p className="text-[11px] text-slate-300 leading-snug font-sans">
+            {waypoint.whyText}
           </p>
         </div>
 
-        {/* Quick Contrast Telemetry */}
-        <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800/80 text-[9px] font-mono">
-          <div className="flex items-center gap-1">
-            <span className="w-2 h-1 bg-[#ff5722] rounded-full shrink-0"></span>
+        {/* Contrast Legend: Great-Circle Arc vs Flat Rhumb */}
+        <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-800/90 text-[10px] font-mono">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="w-2.5 h-1 bg-[#ff5722] rounded-full shrink-0" />
             <span className="text-slate-400 truncate">
-              Arc: <strong className="text-white">{formatDegrees(waypoint.trueBearing)} ({waypoint.heading})</strong>
+              Arc:{' '}
+              <strong className="text-white">
+                {formatDegrees(waypoint.trueBearing)} {waypoint.heading}
+              </strong>
             </span>
           </div>
-          <div className="flex items-center gap-1">
-            <span className="w-2 h-1 bg-[#38bdf8] rounded-full border-dashed shrink-0"></span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="w-2.5 h-0.5 border-t-2 border-dashed border-[#38bdf8] shrink-0" />
             <span className="text-slate-400 truncate">
-              Flat: <strong className="text-sky-300">{formatDegrees(waypoint.rhumbBearing || 90)} ({waypoint.rhumbHeading || 'E'})</strong>
+              Flat:{' '}
+              <strong className="text-sky-300">
+                {formatDegrees(waypoint.rhumbBearing)} {waypoint.rhumbHeading}
+              </strong>
             </span>
           </div>
         </div>

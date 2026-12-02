@@ -28,14 +28,14 @@ const games = [
   // },
   {
     slug: 'bearings',
-    title: 'Bearings | Tactile Global Navigation',
-    description: 'Spin a 360-degree compass dial to lock onto the exact direction of famous world landmarks.',
+    title: 'BEARINGS° | Daily Global Compass Puzzle',
+    description: 'Aim a 360° compass between world cities and beat the flat-map Mercator illusion. Free 5-arc daily geography puzzle.',
     image: 'https://minty.red/images/og/bearings.png',
   },
   {
     slug: 'bearinglock',
-    title: 'Bearings | Tactile Global Navigation',
-    description: 'Spin a 360-degree compass dial to lock onto the exact direction of famous world landmarks.',
+    title: 'BEARINGS° | Daily Global Compass Puzzle',
+    description: 'Aim a 360° compass between world cities and beat the flat-map Mercator illusion. Free 5-arc daily geography puzzle.',
     image: 'https://minty.red/images/og/bearings.png',
   },
   {

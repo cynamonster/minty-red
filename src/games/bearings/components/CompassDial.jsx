@@ -5,7 +5,7 @@ import {
   calculateBearingDelta,
 } from '../datasets/waypoints';
 import { soundEngine } from '../../../shared/audio/soundEngine';
-import { Compass, RotateCw, Target, ShieldAlert } from 'lucide-react';
+import { Compass, Target } from 'lucide-react';
 
 function polarToCartesian(cx, cy, r, angleInDegrees) {
   const angleInRadians = ((angleInDegrees - 90) * Math.PI) / 180.0;
@@ -23,6 +23,14 @@ function describeArc(cx, cy, r, startAngle, endAngle) {
     'M', start.x, start.y,
     'A', r, r, 0, arcSweep, 0, end.x, end.y,
   ].join(' ');
+}
+
+function triggerHaptic(ms = 4) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {}
 }
 
 const TOLERANCE_TIERS = [
@@ -61,7 +69,6 @@ export function CompassDial({
       if (!startTime) startTime = timestamp;
       const elapsed = timestamp - startTime;
       const progress = Math.min(1.0, elapsed / duration);
-      // Ease-out cubic
       const eased = 1 - Math.pow(1 - progress, 3);
       setFanProgress(eased);
 
@@ -76,7 +83,7 @@ export function CompassDial({
     };
   }, [isLocked, targetBearing]);
 
-  // Helper to calculate angle from pointer event to center of dial
+  // Calculate angle [0, 359] clockwise from 12 o'clock (North)
   const getAngleFromEvent = useCallback((e) => {
     if (!containerRef.current) return 0;
     const rect = containerRef.current.getBoundingClientRect();
@@ -89,11 +96,10 @@ export function CompassDial({
     const dx = clientX - centerX;
     const dy = clientY - centerY;
 
-    // Angle clockwise from 12 o'clock (North)
-    let rad = Math.atan2(dx, -dy);
+    const rad = Math.atan2(dx, -dy);
     let deg = (rad * 180) / Math.PI;
     if (deg < 0) deg += 360;
-    return Math.round(deg);
+    return Math.round(deg) % 360;
   }, []);
 
   const handlePointerDown = (e) => {
@@ -103,6 +109,7 @@ export function CompassDial({
     onChangeBearing(angle);
     lastTickDegRef.current = angle;
     soundEngine.playTap();
+    triggerHaptic(5);
   };
 
   const handlePointerMove = useCallback((e) => {
@@ -110,9 +117,10 @@ export function CompassDial({
     const angle = getAngleFromEvent(e);
     onChangeBearing(angle);
 
-    // Play subtle tick every ~5 degrees
-    if (Math.abs(angle - lastTickDegRef.current) >= 5) {
+    // Circular angular delta prevents false ticks across the 359° ↔ 0° seam
+    if (calculateBearingDelta(angle, lastTickDegRef.current) >= 5) {
       soundEngine.playTick();
+      if (angle % 30 === 0) triggerHaptic(4);
       lastTickDegRef.current = angle;
     }
   }, [disabled, isLocked, getAngleFromEvent, onChangeBearing]);
@@ -130,7 +138,7 @@ export function CompassDial({
     };
   }, [handlePointerMove, handlePointerUp]);
 
-  // Keyboard navigation (Arrow keys / A / D)
+  // Keyboard navigation (Arrow keys / A / D; Shift = 10° step)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (disabled || isLocked) return;
@@ -151,18 +159,20 @@ export function CompassDial({
   const nudge = (amount) => {
     if (disabled || isLocked) return;
     soundEngine.playTick();
+    triggerHaptic(3);
     onChangeBearing((prev) => (prev + amount + 360) % 360);
   };
 
   const snapTo = (deg) => {
     if (disabled || isLocked) return;
     soundEngine.playTap();
-    onChangeBearing(deg);
+    triggerHaptic(5);
+    onChangeBearing(deg % 360);
   };
 
-  const delta = targetBearing !== null ? calculateBearingDelta(currentBearing, targetBearing) : null;
+  const normalizedBearing = ((Math.round(currentBearing) % 360) + 360) % 360;
+  const delta = targetBearing !== null ? calculateBearingDelta(normalizedBearing, targetBearing) : null;
 
-  // Determine active achieved rating tier when locked
   let activeTier = null;
   if (isLocked && delta !== null) {
     if (delta <= 1.5) activeTier = 1.5;
@@ -172,13 +182,12 @@ export function CompassDial({
     else if (delta <= 45.0) activeTier = 45.0;
   }
 
-  // Degrees tick generation (36 ticks every 10 degrees)
+  // Generate 72 compass ticks (every 5 degrees)
   const ticks = [];
   for (let d = 0; d < 360; d += 5) {
     const isMajor = d % 30 === 0;
     const isMedium = d % 10 === 0 && !isMajor;
     const rad = (d * Math.PI) / 180;
-    // Outer radius 130, inner radius depends on tick type
     const rOuter = 132;
     const rInner = isMajor ? 116 : isMedium ? 122 : 126;
     const x1 = 150 + rOuter * Math.sin(rad);
@@ -198,7 +207,6 @@ export function CompassDial({
       />
     );
 
-    // Cardinal or degree labels
     if (isMajor) {
       const rText = 104;
       const tx = 150 + rText * Math.sin(rad);
@@ -234,8 +242,7 @@ export function CompassDial({
     }
   }
 
-  // Calculate needle and target vectors
-  const currentRad = (currentBearing * Math.PI) / 180;
+  const currentRad = (normalizedBearing * Math.PI) / 180;
   const targetRad = targetBearing !== null ? (targetBearing * Math.PI) / 180 : null;
 
   return (
@@ -244,10 +251,10 @@ export function CompassDial({
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
-        className={`relative w-64 h-64 sm:w-72 sm:h-72 rounded-full cursor-grab active:cursor-grabbing touch-none transition-shadow ${
+        className={`relative rounded-full cursor-grab active:cursor-grabbing touch-none transition-all duration-300 ${
           isLocked
-            ? 'ring-4 ring-orange-500/30'
-            : 'hover:shadow-[0_0_30px_rgba(255,87,34,0.15)]'
+            ? 'w-56 h-56 sm:w-60 sm:h-60 ring-4 ring-orange-500/30'
+            : 'w-64 h-64 sm:w-72 sm:h-72 hover:shadow-[0_0_30px_rgba(255,87,34,0.15)]'
         }`}
       >
         <svg
@@ -328,7 +335,7 @@ export function CompassDial({
           {/* Compass Ticks & Degree Labels */}
           {ticks}
 
-          {/* Target True Bearing Vector (Stark white laser beam + orange target pip) */}
+          {/* Target True Bearing Vector */}
           {isLocked && targetRad !== null && (
             <g className="transition-all duration-500 ease-out">
               <line
@@ -352,9 +359,8 @@ export function CompassDial({
             </g>
           )}
 
-          {/* Player Current Heading Needle / Lubber Line */}
+          {/* Player Current Heading Needle */}
           <g>
-            {/* Needle Tail (Opposite direction) */}
             <line
               x1="150"
               y1="150"
@@ -364,7 +370,6 @@ export function CompassDial({
               strokeWidth="3"
               strokeLinecap="round"
             />
-            {/* Needle Head (Forward direction) */}
             <line
               x1="150"
               y1="150"
@@ -374,7 +379,6 @@ export function CompassDial({
               strokeWidth="3.5"
               strokeLinecap="round"
             />
-            {/* Pointer Arrow Head */}
             <polygon
               points={`
                 ${150 + 132 * Math.sin(currentRad)},${150 - 132 * Math.cos(currentRad)}
@@ -405,122 +409,120 @@ export function CompassDial({
         </svg>
       </div>
 
-      {/* Lower Area Housing Dynamic Digital HUD, Snaps, and Absolutely Positioned Overlay Card */}
-      <div className="relative w-full mt-3.5 min-h-[60px] flex flex-col items-center">
-        {/* The HUD & Controls Layer (dims when locked with overlay card active) */}
-        <div
-          className={`w-full flex flex-col items-center gap-2 transition-opacity duration-300 ${
-            isLocked && overlaySlot ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          }`}
-        >
-          {/* Dynamic Digital HUD Heading Readout (Moved below dial, above snap controls) */}
-          <div className="flex items-center justify-center gap-2.5">
-            <div className="px-4 py-1.5 rounded-xl bg-[#121316] border border-slate-800 shadow-inner flex items-center gap-2">
-              <Compass className="w-4 h-4 text-orange-400 animate-spin-slow" />
-              <span className="text-2xl font-black font-mono tracking-wider text-white">
-                {formatDegrees(currentBearing)}
-              </span>
-              <span className="text-xs font-bold px-2 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 font-mono">
-                {getCompassHeading(currentBearing)}
-              </span>
-            </div>
-
-            {isLocked && delta !== null && (
-              <div
-                className={`px-3 py-1.5 rounded-xl border font-mono text-sm font-bold flex items-center gap-1.5 ${
-                  delta <= 1.5
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : delta <= 12
-                    ? 'bg-orange-500/20 border-orange-500/50 text-orange-300'
-                    : delta <= 25
-                    ? 'bg-slate-800 border-slate-700 text-slate-200'
-                    : delta <= 45
-                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                    : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                }`}
-              >
-                <Target className="w-4 h-4" />
-                <span>Δ {delta}°</span>
+      {/* Lower Area: Aiming Controls (unlocked) OR Interactive Geodesic Reveal Card (locked) */}
+      <div className="w-full mt-3 flex flex-col items-center">
+        {isLocked && overlaySlot ? (
+          <div className="w-full">{overlaySlot}</div>
+        ) : (
+          <div className="w-full flex flex-col items-center gap-2">
+            {/* Digital HUD Heading Readout */}
+            <div className="flex items-center justify-center gap-2.5">
+              <div className="px-4 py-1.5 rounded-xl bg-[#121316] border border-slate-800 shadow-inner flex items-center gap-2">
+                <Compass className="w-4 h-4 text-orange-400 animate-spin-slow" />
+                <span className="text-2xl font-black font-mono tracking-wider text-white">
+                  {formatDegrees(normalizedBearing)}
+                </span>
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-orange-500/20 text-orange-400 border border-orange-500/30 font-mono">
+                  {getCompassHeading(normalizedBearing)}
+                </span>
               </div>
-            )}
-          </div>
 
-          {/* Tactile High-Precision Nudge & Snap Controls */}
-          <div className="w-full flex flex-col gap-2">
-            {/* Fine Adjustment Bar */}
-            <div className="grid grid-cols-4 gap-1.5">
-              <button
-                onClick={() => nudge(-10)}
-                disabled={disabled || isLocked}
-                className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-                title="Rotate -10°"
-              >
-                -10°
-              </button>
-              <button
-                onClick={() => nudge(-1)}
-                disabled={disabled || isLocked}
-                className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-orange-400 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-                title="Rotate -1°"
-              >
-                -1°
-              </button>
-              <button
-                onClick={() => nudge(1)}
-                disabled={disabled || isLocked}
-                className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-orange-400 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-                title="Rotate +1°"
-              >
-                +1°
-              </button>
-              <button
-                onClick={() => nudge(10)}
-                disabled={disabled || isLocked}
-                className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-                title="Rotate +10°"
-              >
-                +10°
-              </button>
+              {isLocked && delta !== null && (
+                <div
+                  className={`px-3 py-1.5 rounded-xl border font-mono text-sm font-bold flex items-center gap-1.5 ${
+                    delta <= 1.5
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : delta <= 12
+                      ? 'bg-orange-500/20 border-orange-500/50 text-orange-300'
+                      : delta <= 25
+                      ? 'bg-slate-800 border-slate-700 text-slate-200'
+                      : delta <= 45
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                      : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                  }`}
+                >
+                  <Target className="w-4 h-4" />
+                  <span>Δ {delta}°</span>
+                </div>
+              )}
             </div>
 
-            {/* Cardinal Quick Snaps */}
-            <div className="grid grid-cols-4 gap-1.5">
-              <button
-                onClick={() => snapTo(0)}
-                disabled={disabled || isLocked}
-                className="py-1 rounded-md bg-slate-950 border border-orange-500/40 text-[11px] font-bold text-orange-400 hover:bg-orange-500/10 active:scale-95 disabled:opacity-40 transition-all"
-              >
-                0° N
-              </button>
-              <button
-                onClick={() => snapTo(90)}
-                disabled={disabled || isLocked}
-                className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-              >
-                90° E
-              </button>
-              <button
-                onClick={() => snapTo(180)}
-                disabled={disabled || isLocked}
-                className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-              >
-                180° S
-              </button>
-              <button
-                onClick={() => snapTo(270)}
-                disabled={disabled || isLocked}
-                className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
-              >
-                270° W
-              </button>
-            </div>
-          </div>
-        </div>
+            {/* Fine Adjustment & Cardinal Quick Snaps */}
+            <div className="w-full flex flex-col gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => nudge(-10)}
+                  disabled={disabled || isLocked}
+                  className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                  title="Rotate -10°"
+                >
+                  -10°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(-1)}
+                  disabled={disabled || isLocked}
+                  className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-orange-400 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                  title="Rotate -1°"
+                >
+                  -1°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(1)}
+                  disabled={disabled || isLocked}
+                  className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-orange-400 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                  title="Rotate +1°"
+                >
+                  +1°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(10)}
+                  disabled={disabled || isLocked}
+                  className="py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                  title="Rotate +10°"
+                >
+                  +10°
+                </button>
+              </div>
 
-        {/* Treatment B Inline Card (Absolutely positioned covering HUD and Snap Controls) */}
-        {isLocked && overlaySlot && (
-          <div className="absolute inset-0 z-20">
-            {overlaySlot}
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => snapTo(0)}
+                  disabled={disabled || isLocked}
+                  className="py-1 rounded-md bg-slate-950 border border-orange-500/40 text-[11px] font-bold text-orange-400 hover:bg-orange-500/10 active:scale-95 disabled:opacity-40 transition-all"
+                >
+                  0° N
+                </button>
+                <button
+                  type="button"
+                  onClick={() => snapTo(90)}
+                  disabled={disabled || isLocked}
+                  className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                >
+                  90° E
+                </button>
+                <button
+                  type="button"
+                  onClick={() => snapTo(180)}
+                  disabled={disabled || isLocked}
+                  className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                >
+                  180° S
+                </button>
+                <button
+                  type="button"
+                  onClick={() => snapTo(270)}
+                  disabled={disabled || isLocked}
+                  className="py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-bold text-slate-300 hover:bg-slate-800 active:scale-95 disabled:opacity-40 transition-all"
+                >
+                  270° W
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

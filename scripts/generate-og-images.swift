@@ -38,12 +38,12 @@ let cards: [OGCard] = [
     OGCard(
         slug: "bearings",
         url: "MINTY.RED/BEARINGS",
-        topRightGrey: "5 CORRIDORS",
+        topRightGrey: "5 ARCS",
         topRightAccent: "DAILY COMPASS",
-        category: "// TACTILE GLOBAL NAVIGATION",
-        headline: "BEARINGS",
-        colorR: 245/255.0, colorG: 158/255.0, colorB: 11/255.0, // #f59e0b
-        description: "Spin a 360-degree compass dial to lock onto the exact direction of famous world landmarks."
+        category: "// BEAT THE FLAT-MAP ILLUSION",
+        headline: "BEARINGS°",
+        colorR: 255/255.0, colorG: 87/255.0, colorB: 34/255.0, // #ff5722
+        description: "Aim a 360° compass between world cities on a round Earth. New 5-arc puzzle every day."
     ),
     OGCard(
         slug: "relic",
@@ -201,8 +201,89 @@ for card in cards {
         .foregroundColor: NSColor(red: 203/255.0, green: 213/255.0, blue: 225/255.0, alpha: 1.0),
         .paragraphStyle: descStyle
     ]
-    let descRect = NSRect(x: 80, y: height - 510, width: 1040, height: 140)
+    let descWidth: Int = card.slug == "bearings" ? 700 : 1040
+    let descRect = NSRect(x: 80, y: height - 510, width: descWidth, height: 140)
     card.description.draw(in: descRect, withAttributes: descAttr)
+
+    // 6. Signature Compass + Geodesic Arc Visual for Bearings
+    if card.slug == "bearings" {
+        let cx: CGFloat = 975
+        let cy: CGFloat = 265
+        let outerR: CGFloat = 155
+
+        // Subtle outer glow fill
+        let dialFill = NSColor(red: 17/255.0, green: 19/255.0, blue: 26/255.0, alpha: 1.0)
+        dialFill.setFill()
+        NSBezierPath(ovalIn: NSRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2)).fill()
+
+        // Outer ring
+        NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.45).setStroke()
+        let ring = NSBezierPath(ovalIn: NSRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2))
+        ring.lineWidth = 3
+        ring.stroke()
+
+        // Inner reticle ring
+        NSColor(red: 148/255.0, green: 163/255.0, blue: 184/255.0, alpha: 0.22).setStroke()
+        let innerR: CGFloat = 108
+        let innerRing = NSBezierPath(ovalIn: NSRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2))
+        innerRing.lineWidth = 1.5
+        innerRing.stroke()
+
+        // Ticks every 15 degrees
+        for deg in stride(from: 0, to: 360, by: 15) {
+            let rad = Double(deg) * Double.pi / 180.0
+            let isCard = deg % 90 == 0
+            let r1: CGFloat = outerR - 6
+            let r2: CGFloat = isCard ? outerR - 26 : outerR - 15
+            let tick = NSBezierPath()
+            tick.move(to: NSPoint(x: cx + r1 * CGFloat(sin(rad)), y: cy + r1 * CGFloat(cos(rad))))
+            tick.line(to: NSPoint(x: cx + r2 * CGFloat(sin(rad)), y: cy + r2 * CGFloat(cos(rad))))
+            (isCard ? accentColor : NSColor(red: 148/255.0, green: 163/255.0, blue: 184/255.0, alpha: 0.45)).setStroke()
+            tick.lineWidth = isCard ? 4 : 2
+            tick.stroke()
+        }
+
+        // Dashed flat-map rhumb line (sky blue)
+        let flatPath = NSBezierPath()
+        flatPath.move(to: NSPoint(x: cx - 78, y: cy - 32))
+        flatPath.line(to: NSPoint(x: cx + 78, y: cy + 32))
+        let pattern: [CGFloat] = [6, 5]
+        flatPath.setLineDash(pattern, count: 2, phase: 0)
+        NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 0.85).setStroke()
+        flatPath.lineWidth = 3
+        flatPath.stroke()
+
+        // Glowing orange great-circle arc curving poleward
+        let arcPath = NSBezierPath()
+        arcPath.move(to: NSPoint(x: cx - 78, y: cy - 32))
+        arcPath.curve(
+            to: NSPoint(x: cx + 78, y: cy + 32),
+            controlPoint1: NSPoint(x: cx - 40, y: cy + 72),
+            controlPoint2: NSPoint(x: cx + 28, y: cy + 88)
+        )
+        accentColor.setStroke()
+        arcPath.lineWidth = 6
+        arcPath.lineCapStyle = .round
+        arcPath.stroke()
+
+        // Compass needle from center toward 051°
+        let needleRad = 51.0 * Double.pi / 180.0
+        let needle = NSBezierPath()
+        needle.move(to: NSPoint(x: cx, y: cy))
+        needle.line(to: NSPoint(x: cx + 118 * CGFloat(sin(needleRad)), y: cy + 118 * CGFloat(cos(needleRad))))
+        NSColor.white.setStroke()
+        needle.lineWidth = 3.5
+        needle.lineCapStyle = .round
+        needle.stroke()
+
+        // Origin & dest pins
+        accentColor.setFill()
+        NSBezierPath(ovalIn: NSRect(x: cx - 85, y: cy - 39, width: 14, height: 14)).fill()
+        NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 1.0).setFill()
+        NSBezierPath(ovalIn: NSRect(x: cx + 71, y: cy + 25, width: 14, height: 14)).fill()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: NSRect(x: cx - 6, y: cy - 6, width: 12, height: 12)).fill()
+    }
 
     NSGraphicsContext.restoreGraphicsState()
 
