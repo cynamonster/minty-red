@@ -9,6 +9,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <ArcadePassProvider>
       <div className="w-full min-h-[100dvh] bg-[#07090e] font-sans antialiased text-slate-100 flex justify-center relative">
         <OrbitDropGame
+          isStandalone={true}
           onHome={() => {
             window.open('https://minty.red/', '_blank');
           }}

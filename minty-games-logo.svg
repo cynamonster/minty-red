@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05070b"/>
+      <stop offset="50%" stop-color="#0c1322"/>
+      <stop offset="100%" stop-color="#05070b"/>
+    </linearGradient>
+
+    <!-- Outer Rim Stroke Gradient -->
+    <linearGradient id="rimStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.6"/>
+      <stop offset="40%" stop-color="#10b981" stop-opacity="0.2"/>
+      <stop offset="80%" stop-color="#38bdf8" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.5"/>
+    </linearGradient>
+
+    <!-- Vibrant Mint Pad Gradient -->
+    <linearGradient id="mintPad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="35%" stop-color="#34d399"/>
+      <stop offset="70%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+
+    <!-- Action Button Gradients -->
+    <linearGradient id="rubyBtn" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="60%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#be123c"/>
+    </linearGradient>
+    <linearGradient id="skyBtn" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="60%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+
+    <!-- Soft Glow Filter -->
+    <filter id="mintGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="24" result="blur1"/>
+      <feGaussianBlur stdDeviation="10" result="blur2"/>
+      <feMerge>
+        <feMergeNode in="blur1"/>
+        <feMergeNode in="blur2"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="btnGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background Base Canvas -->
+  <rect width="500" height="500" fill="url(#bg)"/>
+
+  <!-- Subtle Cyber Graticule / Crosshairs -->
+  <g stroke="#1e293b" stroke-width="1" stroke-opacity="0.35">
+    <line x1="25" y1="250" x2="475" y2="250"/>
+    <line x1="250" y1="25" x2="250" y2="475"/>
+    <circle cx="250" cy="250" r="215" fill="none" stroke-dasharray="4 6"/>
+  </g>
+
+  <!-- Outer Rounded Bezel Frame -->
+  <rect x="16" y="16" width="468" height="468" rx="88" fill="none" stroke="url(#rimStroke)" stroke-width="3"/>
+  <rect x="22" y="22" width="456" height="456" rx="82" fill="none" stroke="#000000" stroke-width="1.5" stroke-opacity="0.6"/>
+
+  <!-- Floating Glowing Mint Cartridge Shield -->
+  <g transform="translate(0, -18)">
+    <!-- Ambient Underglow -->
+    <rect x="105" y="105" width="290" height="290" rx="68" fill="#10b981" opacity="0.3" filter="url(#mintGlow)"/>
+
+    <!-- Main Mint Cartridge Pad -->
+    <rect x="110" y="110" width="280" height="280" rx="64" fill="url(#mintPad)"/>
+    <rect x="112" y="112" width="276" height="276" rx="62" fill="none" stroke="#a7f3d0" stroke-width="2" stroke-opacity="0.5"/>
+
+    <!-- Directional Arcade D-Pad (Deep Obsidian #07090e) -->
+    <g transform="translate(250, 250)">
+      <!-- Drop Shadow for D-Pad -->
+      <path d="M -24 -76 H 24 V -24 H 76 V 24 H 24 V 76 H -24 V 24 H -76 V -24 H -24 Z" fill="#020408" opacity="0.4" transform="translate(0, 4)"/>
+      
+      <!-- D-Pad Body -->
+      <rect x="-22" y="-74" width="44" height="148" rx="12" fill="#07090e"/>
+      <rect x="-74" y="-22" width="148" height="44" rx="12" fill="#07090e"/>
+      
+      <!-- Embossed Inner Ticks / Directional Arrows -->
+      <polygon points="0,-64 -8,-50 8,-50" fill="#134e4a" opacity="0.8"/>
+      <polygon points="0,64 -8,50 8,50" fill="#134e4a" opacity="0.8"/>
+      <polygon points="-64,0 -50,-8 -50,8" fill="#134e4a" opacity="0.8"/>
+      <polygon points="64,0 50,-8 50,8" fill="#134e4a" opacity="0.8"/>
+
+      <!-- Center Concave Pivot Disc -->
+      <circle cx="0" cy="0" r="14" fill="#0a0d14"/>
+      <circle cx="0" cy="0" r="10" fill="#047857"/>
+      <circle cx="0" cy="0" r="5" fill="#34d399"/>
+    </g>
+
+    <!-- Floating Action Buttons -->
+    <!-- Ruby Button (Top-Right) -->
+    <g transform="translate(340, 160)" filter="url(#btnGlow)">
+      <circle cx="0" cy="3" r="19" fill="#4c0519" opacity="0.5"/>
+      <circle cx="0" cy="0" r="18" fill="url(#rubyBtn)"/>
+      <circle cx="-3" cy="-3" r="16" fill="none" stroke="#fda4af" stroke-width="1.5" stroke-opacity="0.6"/>
+      <circle cx="-4" cy="-5" r="4" fill="#ffffff" opacity="0.45"/>
+    </g>
+
+    <!-- Sky Blue Button (Far-Right / Lower) -->
+    <g transform="translate(362, 198)" filter="url(#btnGlow)">
+      <circle cx="0" cy="3" r="15" fill="#082f49" opacity="0.5"/>
+      <circle cx="0" cy="0" r="14" fill="url(#skyBtn)"/>
+      <circle cx="-2" cy="-2" r="12" fill="none" stroke="#bae6fd" stroke-width="1.2" stroke-opacity="0.6"/>
+      <circle cx="-3" cy="-4" r="3" fill="#ffffff" opacity="0.45"/>
+    </g>
+  </g>
+
+  <!-- Typography: MINTY GAMES -->
+  <g text-anchor="middle" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif">
+    <!-- "MINTY" Wordmark -->
+    <text x="250" y="425" font-size="34" font-weight="900" letter-spacing="6" fill="#ffffff">
+      MINTY
+    </text>
+    <!-- "GAMES" Badge Subtitle -->
+    <text x="250" y="454" font-size="14" font-weight="800" font-family="'JetBrains Mono', monospace" letter-spacing="7" fill="#34d399">
+      GAMES
+    </text>
+  </g>
+
+  <!-- Top-Right Accent Dot -->
+  <circle cx="435" cy="65" r="5" fill="#34d399" opacity="0.8"/>
+  <circle cx="435" cy="65" r="10" fill="none" stroke="#34d399" stroke-width="1" opacity="0.4"/>
+</svg>
