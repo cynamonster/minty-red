@@ -89,7 +89,10 @@ export function isDevSite() {
     host.startsWith('dev.') ||
     host.startsWith('preview.') ||
     host.startsWith('dash.') ||
-    host.endsWith('.pages.dev')
+    host.endsWith('.pages.dev') ||
+    host.includes('itch') ||
+    host.includes('hwcdn.net') ||
+    (typeof window !== 'undefined' && window.location.protocol === 'file:')
   ) {
     return true;
   }
@@ -113,7 +116,13 @@ export function isDevSite() {
 export function shouldHideAds() {
   if (typeof window === 'undefined') return false;
   const host = (window.location.hostname || '').toLowerCase();
-  if (host === 'dev.minty.red' || host.endsWith('.dev.minty.red')) {
+  if (
+    host === 'dev.minty.red' ||
+    host.endsWith('.dev.minty.red') ||
+    host.includes('itch') ||
+    host.includes('hwcdn.net') ||
+    (typeof window !== 'undefined' && window.location.protocol === 'file:')
+  ) {
     return true;
   }
 

@@ -2,7 +2,9 @@
 export default {
   content: [
     "./index.html",
+    "./*-standalone.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    "!./src/**/datasets/**",
   ],
   theme: {
     extend: {

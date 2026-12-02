@@ -25,6 +25,12 @@ const QUICK_TAGS = [
 ];
 
 export function ReviewDrawer({ gameSlug, gameTitle, onReviewSubmitted }) {
+  const isReviewActive = typeof window !== 'undefined' && (
+    new URLSearchParams(window.location.search).get('review') === 'true' ||
+    window.location.hostname.startsWith('dash.')
+  );
+  if (!isReviewActive) return null;
+
   const [isOpen, setIsOpen] = useState(false);
   const [verdict, setVerdict] = useState('iterate'); // 'ship' | 'iterate' | 'kill'
   const [rating, setRating] = useState(4);
