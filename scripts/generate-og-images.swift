@@ -40,7 +40,7 @@ let cards: [OGCard] = [
         url: "MINTY.RED/BEARINGS",
         topRightGrey: "5 ARCS",
         topRightAccent: "DAILY COMPASS",
-        category: "// BEAT THE FLAT-MAP ILLUSION",
+        category: "// GLOBAL NAVIGATION",
         headline: "BEARINGS°",
         colorR: 255/255.0, colorG: 87/255.0, colorB: 34/255.0, // #ff5722
         description: "Aim a 360° compass between world cities on a round Earth. New 5-arc puzzle every day."
@@ -51,7 +51,7 @@ let cards: [OGCard] = [
         topRightGrey: "5 ARTIFACTS",
         topRightAccent: "DAILY CHALLENGE",
         category: "// ARCHEOLOGY & GEOGRAPHY",
-        headline: "R.E.L.I.C.",
+        headline: "RELIC",
         colorR: 168/255.0, colorG: 85/255.0, colorB: 247/255.0, // #a855f7
         description: "Inspect famous ancient treasures, guess what year they were made, and find where they were discovered before time's up."
     ),
@@ -205,84 +205,155 @@ for card in cards {
     let descRect = NSRect(x: 80, y: height - 510, width: descWidth, height: 140)
     card.description.draw(in: descRect, withAttributes: descAttr)
 
-    // 6. Signature Compass + Geodesic Arc Visual for Bearings
+    // 6. Actual 3D Globe Asset Displaying London to Giza for Bearings
     if card.slug == "bearings" {
         let cx: CGFloat = 975
         let cy: CGFloat = 265
         let outerR: CGFloat = 155
 
-        // Subtle outer glow fill
-        let dialFill = NSColor(red: 17/255.0, green: 19/255.0, blue: 26/255.0, alpha: 1.0)
-        dialFill.setFill()
-        NSBezierPath(ovalIn: NSRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2)).fill()
-
-        // Outer ring
-        NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.45).setStroke()
-        let ring = NSBezierPath(ovalIn: NSRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2))
-        ring.lineWidth = 3
-        ring.stroke()
-
-        // Inner reticle ring
-        NSColor(red: 148/255.0, green: 163/255.0, blue: 184/255.0, alpha: 0.22).setStroke()
-        let innerR: CGFloat = 108
-        let innerRing = NSBezierPath(ovalIn: NSRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2))
-        innerRing.lineWidth = 1.5
-        innerRing.stroke()
-
-        // Ticks every 15 degrees
-        for deg in stride(from: 0, to: 360, by: 15) {
-            let rad = Double(deg) * Double.pi / 180.0
-            let isCard = deg % 90 == 0
-            let r1: CGFloat = outerR - 6
-            let r2: CGFloat = isCard ? outerR - 26 : outerR - 15
-            let tick = NSBezierPath()
-            tick.move(to: NSPoint(x: cx + r1 * CGFloat(sin(rad)), y: cy + r1 * CGFloat(cos(rad))))
-            tick.line(to: NSPoint(x: cx + r2 * CGFloat(sin(rad)), y: cy + r2 * CGFloat(cos(rad))))
-            (isCard ? accentColor : NSColor(red: 148/255.0, green: 163/255.0, blue: 184/255.0, alpha: 0.45)).setStroke()
-            tick.lineWidth = isCard ? 4 : 2
-            tick.stroke()
+        struct GlobePath: Decodable {
+            let points: [[Double]]
+            let closed: Bool
+        }
+        struct GlobeData: Decodable {
+            let size: Double
+            let radius: Double
+            let graticule: [GlobePath]
+            let equator: [GlobePath]
+            let land: [GlobePath]
+            let rhumb: [GlobePath]
+            let greatCircle: [GlobePath]
+            let origin: [Double]?
+            let dest: [Double]?
         }
 
-        // Dashed flat-map rhumb line (sky blue)
-        let flatPath = NSBezierPath()
-        flatPath.move(to: NSPoint(x: cx - 78, y: cy - 32))
-        flatPath.line(to: NSPoint(x: cx + 78, y: cy + 32))
-        let pattern: [CGFloat] = [6, 5]
-        flatPath.setLineDash(pattern, count: 2, phase: 0)
-        NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 0.85).setStroke()
-        flatPath.lineWidth = 3
-        flatPath.stroke()
+        let globeData: GlobeData? = {
+            let url = URL(fileURLWithPath: "/tmp/bearings-og-globe.json")
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(GlobeData.self, from: data)
+        }()
 
-        // Glowing orange great-circle arc curving poleward
-        let arcPath = NSBezierPath()
-        arcPath.move(to: NSPoint(x: cx - 78, y: cy - 32))
-        arcPath.curve(
-            to: NSPoint(x: cx + 78, y: cy + 32),
-            controlPoint1: NSPoint(x: cx - 40, y: cy + 72),
-            controlPoint2: NSPoint(x: cx + 28, y: cy + 88)
+        let globeSize = CGFloat(globeData?.size ?? 320.0)
+        let halfSize = globeSize / 2.0
+        func mapPt(_ p: [Double]) -> NSPoint {
+            return NSPoint(x: cx - halfSize + CGFloat(p[0]), y: cy + halfSize - CGFloat(p[1]))
+        }
+        func makeBezier(_ items: [GlobePath]) -> NSBezierPath {
+            let path = NSBezierPath()
+            for item in items {
+                guard let first = item.points.first else { continue }
+                path.move(to: mapPt(first))
+                for pt in item.points.dropFirst() {
+                    path.line(to: mapPt(pt))
+                }
+                if item.closed {
+                    path.close()
+                }
+            }
+            return path
+        }
+
+        NSGraphicsContext.saveGraphicsState()
+        let clipCircle = NSBezierPath(ovalIn: NSRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2))
+        clipCircle.addClip()
+
+        // 1. Ocean radial gradient
+        let oceanGrad = NSGradient(colorsAndLocations:
+            (NSColor(red: 18/255.0, green: 24/255.0, blue: 38/255.0, alpha: 1.0), 0.0),
+            (NSColor(red: 11/255.0, green: 15/255.0, blue: 24/255.0, alpha: 1.0), 0.65),
+            (NSColor(red: 5/255.0, green: 7/255.0, blue: 11/255.0, alpha: 1.0), 1.0)
         )
-        accentColor.setStroke()
-        arcPath.lineWidth = 6
-        arcPath.lineCapStyle = .round
-        arcPath.stroke()
+        oceanGrad?.draw(fromCenter: NSPoint(x: cx - 24, y: cy + 24), radius: 8, toCenter: NSPoint(x: cx, y: cy), radius: outerR + 8, options: [.drawsAfterEndingLocation])
 
-        // Compass needle from center toward 051°
-        let needleRad = 51.0 * Double.pi / 180.0
-        let needle = NSBezierPath()
-        needle.move(to: NSPoint(x: cx, y: cy))
-        needle.line(to: NSPoint(x: cx + 118 * CGFloat(sin(needleRad)), y: cy + 118 * CGFloat(cos(needleRad))))
-        NSColor.white.setStroke()
-        needle.lineWidth = 3.5
-        needle.lineCapStyle = .round
-        needle.stroke()
+        if let g = globeData {
+            // 2. Graticule
+            let gratPath = makeBezier(g.graticule)
+            NSColor(red: 30/255.0, green: 37/255.0, blue: 54/255.0, alpha: 1.0).setStroke()
+            gratPath.lineWidth = 1.0
+            gratPath.stroke()
 
-        // Origin & dest pins
-        accentColor.setFill()
-        NSBezierPath(ovalIn: NSRect(x: cx - 85, y: cy - 39, width: 14, height: 14)).fill()
-        NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 1.0).setFill()
-        NSBezierPath(ovalIn: NSRect(x: cx + 71, y: cy + 25, width: 14, height: 14)).fill()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: NSRect(x: cx - 6, y: cy - 6, width: 12, height: 12)).fill()
+            // 3. Equator
+            let eqPath = makeBezier(g.equator)
+            NSColor(red: 51/255.0, green: 65/255.0, blue: 85/255.0, alpha: 1.0).setStroke()
+            eqPath.lineWidth = 1.3
+            eqPath.stroke()
+
+            // 4. Continents
+            let landPath = makeBezier(g.land)
+            NSColor(red: 26/255.0, green: 32/255.0, blue: 48/255.0, alpha: 1.0).setFill()
+            landPath.fill()
+            NSColor(red: 49/255.0, green: 58/255.0, blue: 82/255.0, alpha: 1.0).setStroke()
+            landPath.lineWidth = 1.0
+            landPath.stroke()
+
+            // 5. Dashed Sky-Blue Flat Rhumb Line
+            let rhumbPath = makeBezier(g.rhumb)
+            let pattern: [CGFloat] = [7, 5]
+            rhumbPath.setLineDash(pattern, count: 2, phase: 0)
+            NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 0.85).setStroke()
+            rhumbPath.lineWidth = 2.6
+            rhumbPath.stroke()
+
+            // 6. Glowing Orange Great-Circle Geodesic Arc
+            NSGraphicsContext.saveGraphicsState()
+            let arcGlow = NSShadow()
+            arcGlow.shadowColor = accentColor
+            arcGlow.shadowBlurRadius = 10
+            arcGlow.set()
+            let gcPath = makeBezier(g.greatCircle)
+            accentColor.setStroke()
+            gcPath.lineWidth = 4.5
+            gcPath.lineCapStyle = .round
+            gcPath.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+
+            // 7. London (Orange) & Giza (Sky Blue) Pins + Labels
+            let labelFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+            if let orig = g.origin {
+                let p = mapPt(orig)
+                NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.32).setFill()
+                NSBezierPath(ovalIn: NSRect(x: p.x - 11, y: p.y - 11, width: 22, height: 22)).fill()
+                accentColor.setFill()
+                let dot = NSBezierPath(ovalIn: NSRect(x: p.x - 5.5, y: p.y - 5.5, width: 11, height: 11))
+                dot.fill()
+                NSColor.white.setStroke()
+                dot.lineWidth = 2
+                dot.stroke()
+                "LONDON".draw(at: NSPoint(x: p.x - 24, y: p.y + 13), withAttributes: [
+                    .font: labelFont,
+                    .foregroundColor: NSColor.white
+                ])
+            }
+            if let dest = g.dest {
+                let p = mapPt(dest)
+                NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 0.32).setFill()
+                NSBezierPath(ovalIn: NSRect(x: p.x - 11, y: p.y - 11, width: 22, height: 22)).fill()
+                NSColor(red: 56/255.0, green: 189/255.0, blue: 248/255.0, alpha: 1.0).setFill()
+                let dot = NSBezierPath(ovalIn: NSRect(x: p.x - 5.5, y: p.y - 5.5, width: 11, height: 11))
+                dot.fill()
+                NSColor.white.setStroke()
+                dot.lineWidth = 2
+                dot.stroke()
+                "GIZA".draw(at: NSPoint(x: p.x - 14, y: p.y - 24), withAttributes: [
+                    .font: labelFont,
+                    .foregroundColor: NSColor(red: 186/255.0, green: 230/255.0, blue: 253/255.0, alpha: 1.0)
+                ])
+            }
+        }
+
+        // 8. Atmosphere Rim Corona
+        let rimGrad = NSGradient(colorsAndLocations:
+            (NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.0), 0.78),
+            (NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.28), 1.0)
+        )
+        rimGrad?.draw(fromCenter: NSPoint(x: cx, y: cy), radius: outerR * 0.78, toCenter: NSPoint(x: cx, y: cy), radius: outerR, options: [])
+
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Crisp outer lens ring
+        NSColor(red: 255/255.0, green: 87/255.0, blue: 34/255.0, alpha: 0.55).setStroke()
+        clipCircle.lineWidth = 2.5
+        clipCircle.stroke()
     }
 
     NSGraphicsContext.restoreGraphicsState()

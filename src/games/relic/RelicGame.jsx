@@ -83,6 +83,16 @@ function formatClock(totalSeconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatShareDuration(totalSeconds) {
+  const safe = Math.max(0, Math.round(totalSeconds || 0));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+}
+
 function getTimeUntilNextUtcMidnight() {
   const now = new Date();
   const nextMidnight = Date.UTC(
@@ -781,7 +791,7 @@ export function RelicGame({ onHome, onSelectGame, challengeCode, isStandalone = 
       .map((h, i) => `📍${h.result.geoEmoji || h.result.emoji} ⏳${h.result.chronoEmoji || h.result.emoji} #${i + 1}`)
       .join('\n');
 
-    const badges = [`${rank.tier}-Rank`, `${Math.round(totalElapsedSecRef.current)}s`];
+    const badges = [`${rank.tier}-Rank`, formatShareDuration(totalElapsedSecRef.current)];
     if (stats.currentStreak > 1 && runMeta.originMode === 'daily') {
       badges.push(`🔥 ${stats.currentStreak}d Streak`);
     }

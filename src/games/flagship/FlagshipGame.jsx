@@ -271,6 +271,9 @@ export function FlagshipGame({
     ]);
   }, [questions, currentIndex, mode, usedRegionClue, usedLayoutClue]);
 
+  const handleTimeoutRef = useRef(handleTimeout);
+  handleTimeoutRef.current = handleTimeout;
+
   // Round Timer Loop
   useEffect(() => {
     if (mode === 'menu' || gameOver || isRevealed) {
@@ -297,14 +300,14 @@ export function FlagshipGame({
 
       if (remaining <= 0) {
         clearInterval(timerIntervalRef.current);
-        handleTimeout();
+        handleTimeoutRef.current();
       }
     }, 50);
 
     return () => {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     };
-  }, [currentIndex, isRevealed, mode, gameOver, handleTimeout]);
+  }, [currentIndex, isRevealed, mode, gameOver]);
 
   const handleChoice = useCallback(
     (option) => {
@@ -829,9 +832,17 @@ export function FlagshipGame({
     const url = `${origin}/flagship?c=${code}`;
 
     trackShare('flagship', 'challenge_link', totalScore);
-    const copied = await copyShareText(
-      `⚓ I scored ${totalScore.toLocaleString()} pts in Flagship! Can you beat my exact 5 flags? 👉 ${url}`
-    );
+    const emojiBlocks = history
+      .map((h) => {
+        if (!h.correct) return '🟥';
+        if (h.usedClue) return '🟨';
+        return '🟩';
+      })
+      .join(' ');
+    const challengeLines = [`⚓ FLAGSHIP: ${totalScore.toLocaleString()} pts`];
+    if (emojiBlocks) challengeLines.push(emojiBlocks);
+    challengeLines.push(`Can you identify more flags? 👉 ${url}`);
+    const copied = await copyShareText(challengeLines.join('\n'));
     if (copied) {
       showToast('1v1 challenge link copied (same 5 flags)!');
     }
@@ -898,10 +909,9 @@ export function FlagshipGame({
                 Flagship
               </h1>
               <p className="text-xs text-slate-300 max-w-xs mx-auto mt-1 font-sans leading-snug">
-                Identify national flags by
-                 their{' '}<br />
-                <span className="text-amber-400 font-semibold">color proportions</span> before
-                time runs out.
+                Identify national flags from their{' '}
+                <span className="text-amber-400 font-semibold">color-proportion pie chart</span>{' '}
+                before time runs out.
               </p>
             </div>
           </div>

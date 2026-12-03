@@ -499,6 +499,20 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
         ? `Roots Endless (${endlessStreak} Streak)`
         : `Roots #${puzzleNum}`;
 
+    const emojiGrid = (history || [])
+      .map((item) => item.emoji || (item.correct ? '🟩' : '🟥'))
+      .join('');
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://minty.red';
+    const shareUrl = challenge ? `${origin}/roots?c=${challenge}` : `${origin}/roots`;
+    const shareLines = [`${label.toUpperCase()} ⚡ minty.red`, emojiGrid];
+    if (stats.currentStreak > 1) {
+      shareLines.push(`🔥 ${stats.currentStreak} Day Streak`);
+    }
+    shareLines.push(challenge ? `Can you beat me? 👉 ${shareUrl}` : `Play 👉 ${shareUrl}`);
+
     const res = await shareResult({
       gameTitle: label,
       score: totalScore,
@@ -508,6 +522,7 @@ export function RootsGame({ onHome, onSelectGame, challengeCode, isStandalone = 
       streak: stats.currentStreak,
       history,
       challengeCode: challenge,
+      customText: shareLines.join('\n'),
     });
 
     if (res.method === 'clipboard') {

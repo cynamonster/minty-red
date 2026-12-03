@@ -63,8 +63,17 @@ export function FlagGraphic({ flag, size = 'md', className = '' }) {
 }
 
 // ============================================================================
-// 2. Enlarged Hero Brass Spyglass Lens (Proportional Color Pie Chart)
+// 2. Enlarged Hero Brass Spyglass Lens (Proportional Color Donut Chart)
 // ============================================================================
+
+function getContrastLabelColor(hex) {
+  const clean = (hex || '#000000').replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) || 0;
+  const g = parseInt(clean.slice(2, 4), 16) || 0;
+  const b = parseInt(clean.slice(4, 6), 16) || 0;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#050a14' : '#ffffff';
+}
 
 export function SpyglassLensDisplay({ target, sizeClass = 'w-36 h-36 sm:w-44 sm:h-44' }) {
   if (!target) return null;
@@ -76,26 +85,48 @@ export function SpyglassLensDisplay({ target, sizeClass = 'w-36 h-36 sm:w-44 sm:
   const cx = 50;
   const cy = 50;
   const r = 38.5;
+  const innerR = 16;
+  const labelR = (r + innerR) / 2;
 
   let accumulatedAngle = 0;
   const slices = colors.map((color, i) => {
     const fraction = proportions[i] / total;
+    const pct = Math.round(fraction * 100);
     const startAngle = accumulatedAngle;
     const endAngle = accumulatedAngle + fraction * 360;
+    const midAngle = (startAngle + endAngle) / 2;
     accumulatedAngle = endAngle;
 
     const startRad = (startAngle - 90) * (Math.PI / 180);
     const endRad = (endAngle - 90) * (Math.PI / 180);
+    const midRad = (midAngle - 90) * (Math.PI / 180);
 
-    const x1 = cx + r * Math.cos(startRad);
-    const y1 = cy + r * Math.sin(startRad);
-    const x2 = cx + r * Math.cos(endRad);
-    const y2 = cy + r * Math.sin(endRad);
+    const x1o = cx + r * Math.cos(startRad);
+    const y1o = cy + r * Math.sin(startRad);
+    const x2o = cx + r * Math.cos(endRad);
+    const y2o = cy + r * Math.sin(endRad);
+    const x2i = cx + innerR * Math.cos(endRad);
+    const y2i = cy + innerR * Math.sin(endRad);
+    const x1i = cx + innerR * Math.cos(startRad);
+    const y1i = cy + innerR * Math.sin(startRad);
 
     const largeArc = fraction > 0.5 ? 1 : 0;
-    const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+    const d = [
+      `M ${x1o} ${y1o}`,
+      `A ${r} ${r} 0 ${largeArc} 1 ${x2o} ${y2o}`,
+      `L ${x2i} ${y2i}`,
+      `A ${innerR} ${innerR} 0 ${largeArc} 0 ${x1i} ${y1i}`,
+      'Z',
+    ].join(' ');
 
-    return { color, d };
+    return {
+      color,
+      d,
+      pct,
+      lx: cx + labelR * Math.cos(midRad),
+      ly: cy + labelR * Math.sin(midRad),
+      labelColor: getContrastLabelColor(color),
+    };
   });
 
   return (
@@ -177,22 +208,83 @@ export function SpyglassLensDisplay({ target, sizeClass = 'w-36 h-36 sm:w-44 sm:
             strokeWidth="0.8"
           />
 
-          {/* Proportional Color Pie Slices */}
+          {/* Proportional Color Donut Slices & Percentage Labels */}
           <g clipPath="url(#spyglassLensClipV3)">
             {slices.length === 1 ? (
-              <circle cx={cx} cy={cy} r={r} fill={slices[0].color} />
+              <>
+                <circle cx={cx} cy={cy} r={r} fill={slices[0].color} />
+                <text
+                  x={cx}
+                  y={cy - (r + innerR) / 2 + 1.5}
+                  textAnchor="middle"
+                  fill={slices[0].labelColor}
+                  fontSize="4.6"
+                  fontWeight="800"
+                  fontFamily="ui-monospace, monospace"
+                >
+                  100%
+                </text>
+              </>
             ) : (
               slices.map((slice, idx) => (
-                <path
-                  key={idx}
-                  d={slice.d}
-                  fill={slice.color}
-                  stroke="#050a14"
-                  strokeWidth="0.7"
-                />
+                <g key={idx}>
+                  <path
+                    d={slice.d}
+                    fill={slice.color}
+                    stroke="#050a14"
+                    strokeWidth="0.9"
+                  />
+                  {slice.pct >= 8 && (
+                    <text
+                      x={slice.lx}
+                      y={slice.ly + 1.5}
+                      textAnchor="middle"
+                      fill={slice.labelColor}
+                      fontSize="4.6"
+                      fontWeight="800"
+                      fontFamily="ui-monospace, monospace"
+                      pointerEvents="none"
+                    >
+                      {slice.pct}%
+                    </text>
+                  )}
+                </g>
               ))
             )}
           </g>
+
+          {/* Center Brass-Rimmed Color Count Hub */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={innerR}
+            fill="#050b16"
+            stroke="#d97706"
+            strokeWidth="0.9"
+          />
+          <text
+            x={cx}
+            y={cy - 1.2}
+            textAnchor="middle"
+            fill="#fbbf24"
+            fontSize="8.5"
+            fontWeight="900"
+            fontFamily="ui-monospace, monospace"
+          >
+            {colors.length}
+          </text>
+          <text
+            x={cx}
+            y={cy + 5.5}
+            textAnchor="middle"
+            fill="#94a3b8"
+            fontSize="3.6"
+            fontWeight="700"
+            letterSpacing="0.4"
+            fontFamily="ui-sans-serif, sans-serif"
+          >
+            {colors.length === 1 ? 'COLOR' : 'COLORS'}
+          </text>
 
           {/* Precision Brass Lens Retaining Ring */}
           <circle

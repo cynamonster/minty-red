@@ -297,7 +297,7 @@ function generateBearingsScoreCard({
   // Footer CTA
   ctx.fillStyle = '#64748b';
   ctx.font = '600 20px monospace';
-  ctx.fillText('Beat the flat-map illusion daily at minty.red/bearings', 72, 568);
+  ctx.fillText('Play daily at minty.red/bearings', 72, 568);
 
   return canvas.toDataURL('image/png');
 }
@@ -913,7 +913,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
         : `${origin}/bearings?c=${code}`;
     lines.push(
       mode === 'daily' && !activeDateKey
-        ? `Beat the flat-map illusion 👉 ${shareUrl}`
+        ? `Play 👉 ${shareUrl}`
         : `Can you beat my bearings? 👉 ${shareUrl}`
     );
 
@@ -1005,7 +1005,7 @@ export function BearingsGame({ onHome, onSelectGame, challengeCode, isStandalone
                 DAILY #{activePuzzleNumber} • GLOBAL NAVIGATION
               </div>
               <p className="text-xs text-slate-300 font-medium tracking-wide mt-1.5">
-                Aim the compass on a round Earth, and beat the flat-map illusion
+                Aim the compass on a round Earth
               </p>
             </div>
 

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flagship Spyglass Donut Mockups</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #040914; color: #f8fafc; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen p-6 sm:p-10">
+  <div class="max-w-5xl mx-auto space-y-8">
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-amber-500/20 pb-5">
+      <div>
+        <div class="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold">Flagship // Spyglass Redesign</div>
+        <h1 class="text-2xl sm:text-3xl font-black tracking-tight mt-1">Donut Chart Center-Hub Mockups</h1>
+        <p class="text-sm text-slate-400 mt-1">Comparing 3 center-hub styles across Ukraine (50/50), Japan (81/19), and South Africa (6 colors).</p>
+      </div>
+      <div class="flex items-center gap-2 bg-slate-900/90 border border-slate-700 rounded-xl p-1.5 text-xs">
+        <button id="btn-0" onclick="setAngle(0)" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold transition">Start 12:00 (0°)</button>
+        <button id="btn-45" onclick="setAngle(45)" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white font-semibold transition">Tilted (45°)</button>
+      </div>
+    </div>
+
+    <div id="grid" class="grid grid-cols-1 md:grid-cols-3 gap-6"></div>
+  </div>
+
+  <script>
+    let startOffset = 0;
+
+    const FLAGS = [
+      {
+        name: 'Ukraine (50/50)',
+        colors: ['#0057B7', '#FFD700'],
+        proportions: [50, 50],
+      },
+      {
+        name: 'Japan (81/19)',
+        colors: ['#FFFFFF', '#BC002D'],
+        proportions: [81, 19],
+      },
+      {
+        name: 'South Africa (6 colors)',
+        colors: ['#007A4D', '#000000', '#DE3831', '#002395', '#FFFFFF', '#FFB612'],
+        proportions: [31, 17, 17, 17, 12, 6],
+      },
+    ];
+
+    const VARIANTS = [
+      {
+        id: 'A',
+        title: 'Option A (Recommended)',
+        subtitle: 'Brass-rimmed hub with color count ("2 COLORS")',
+        hub: 'count',
+      },
+      {
+        id: 'B',
+        title: 'Option B',
+        subtitle: 'Minimalist dark hub with brass inner ring',
+        hub: 'minimal',
+      },
+      {
+        id: 'C',
+        title: 'Option C',
+        subtitle: 'Nautical compass / crosshair reticle in center',
+        hub: 'compass',
+      },
+    ];
+
+    function contrastText(hex) {
+      const c = hex.replace('#', '');
+      const r = parseInt(c.substr(0, 2), 16);
+      const g = parseInt(c.substr(2, 2), 16);
+      const b = parseInt(c.substr(4, 2), 16);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      return lum > 0.62 ? '#050a14' : '#ffffff';
+    }
+
+    function renderDonut(flag, hubMode) {
+      const cx = 50, cy = 50;
+      const outerR = 39.5;
+      const innerR = 16.5;
+      const labelR = (outerR + innerR) / 2;
+      const total = flag.proportions.reduce((a, b) => a + b, 0);
+
+      let acc = startOffset;
+      const slices = flag.colors.map((color, i) => {
+        const frac = flag.proportions[i] / total;
+        const pct = Math.round(frac * 100);
+        const startDeg = acc;
+        const endDeg = acc + frac * 360;
+        const midDeg = (startDeg + endDeg) / 2;
+        acc = endDeg;
+
+        const sr = (startDeg - 90) * Math.PI / 180;
+        const er = (endDeg - 90) * Math.PI / 180;
+        const mr = (midDeg - 90) * Math.PI / 180;
+
+        const x1o = cx + outerR * Math.cos(sr), y1o = cy + outerR * Math.sin(sr);
+        const x2o = cx + outerR * Math.cos(er), y2o = cy + outerR * Math.sin(er);
+        const x2i = cx + innerR * Math.cos(er), y2i = cy + innerR * Math.sin(er);
+        const x1i = cx + innerR * Math.cos(sr), y1i = cy + innerR * Math.sin(sr);
+
+        const largeArc = frac > 0.5 ? 1 : 0;
+        const d = [
+          `M ${x1o} ${y1o}`,
+          `A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2o} ${y2o}`,
+          `L ${x2i} ${y2i}`,
+          `A ${innerR} ${innerR} 0 ${largeArc} 0 ${x1i} ${y1i}`,
+          'Z'
+        ].join(' ');
+
+        const lx = cx + labelR * Math.cos(mr);
+        const ly = cy + labelR * Math.sin(mr);
+
+        return { color, d, pct, lx, ly };
+      });
+
+      let hubSvg = '';
+      if (hubMode === 'count') {
+        hubSvg = `
+          <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#050b16" stroke="#d97706" stroke-width="0.9" />
+          <text x="${cx}" y="${cy - 1.2}" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-weight="900" font-family="ui-monospace, monospace">${flag.colors.length}</text>
+          <text x="${cx}" y="${cy + 5.5}" text-anchor="middle" fill="#94a3b8" font-size="3.6" font-weight="700" letter-spacing="0.4" font-family="ui-sans-serif, sans-serif">COLORS</text>
+        `;
+      } else if (hubMode === 'minimal') {
+        hubSvg = `
+          <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#040914" stroke="#d97706" stroke-width="0.9" />
+          <circle cx="${cx}" cy="${cy}" r="${innerR - 2.2}" fill="none" stroke="#78350f" stroke-width="0.4" opacity="0.7" />
+        `;
+      } else {
+        hubSvg = `
+          <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#050b16" stroke="#d97706" stroke-width="0.9" />
+          <circle cx="${cx}" cy="${cy}" r="10.5" fill="none" stroke="#f59e0b" stroke-width="0.45" stroke-dasharray="1.2 1.8" opacity="0.55" />
+          <line x1="${cx - 12}" y1="${cy}" x2="${cx + 12}" y2="${cy}" stroke="#f59e0b" stroke-width="0.45" opacity="0.45" />
+          <line x1="${cx}" y1="${cy - 12}" x2="${cx}" y2="${cy + 12}" stroke="#f59e0b" stroke-width="0.45" opacity="0.45" />
+          <polygon points="${cx},${cy - 7} ${cx + 2.2},${cy} ${cx},${cy + 7} ${cx - 2.2},${cy}" fill="#fbbf24" opacity="0.85" />
+          <circle cx="${cx}" cy="${cy}" r="1.4" fill="#050b16" stroke="#fbbf24" stroke-width="0.6" />
+        `;
+      }
+
+      return `
+        <svg viewBox="0 0 100 100" class="w-40 h-40 drop-shadow-[0_10px_24px_rgba(0,0,0,0.75)]">
+          <defs>
+            <radialGradient id="bevel-${hubMode}" cx="30%" cy="25%" r="75%">
+              <stop offset="0%" stop-color="#fef08a" />
+              <stop offset="25%" stop-color="#f59e0b" />
+              <stop offset="60%" stop-color="#b45309" />
+              <stop offset="100%" stop-color="#451a03" />
+            </radialGradient>
+            <radialGradient id="glare-${hubMode}" cx="32%" cy="28%" r="65%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+              <stop offset="40%" stop-color="#ffffff" stop-opacity="0.04" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.12" />
+            </radialGradient>
+          </defs>
+
+          <circle cx="${cx}" cy="${cy}" r="48.5" fill="url(#bevel-${hubMode})" stroke="#291203" stroke-width="1" />
+          <circle cx="${cx}" cy="${cy}" r="44.8" fill="#040914" stroke="#92400e" stroke-width="1" />
+          <circle cx="${cx}" cy="${cy}" r="41.8" fill="none" stroke="#f59e0b" stroke-width="0.8" stroke-dasharray="1.2 2.2" opacity="0.65" />
+
+          ${slices.map(s => `
+            <path d="${s.d}" fill="${s.color}" stroke="#050a14" stroke-width="0.9" />
+            ${s.pct >= 8 ? `
+              <text x="${s.lx}" y="${s.ly + 1.5}" text-anchor="middle" fill="${contrastText(s.color)}" font-size="4.6" font-weight="800" font-family="ui-monospace, monospace">${s.pct}%</text>
+            ` : ''}
+          `).join('')}
+
+          <circle cx="${cx}" cy="${cy}" r="${outerR}" fill="url(#glare-${hubMode})" pointer-events="none" />
+          <circle cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="#d97706" stroke-width="1" opacity="0.9" />
+          ${hubSvg}
+        </svg>
+      `;
+    }
+
+    function render() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = VARIANTS.map(v => `
+        <div class="rounded-2xl bg-[#07111e] border border-amber-500/25 p-5 flex flex-col gap-5">
+          <div>
+            <div class="text-sm font-black text-amber-300">${v.title}</div>
+            <div class="text-xs text-slate-400 mt-0.5">${v.subtitle}</div>
+          </div>
+          <div class="space-y-5">
+            ${FLAGS.map(f => `
+              <div class="flex flex-col items-center gap-2 bg-[#040914]/80 border border-slate-800/80 rounded-xl py-4 px-3">
+                ${renderDonut(f, v.hub)}
+                <div class="text-xs font-semibold text-slate-300">${f.name}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function setAngle(deg) {
+      startOffset = deg;
+      document.getElementById('btn-0').className = deg === 0
+        ? 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold transition'
+        : 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white font-semibold transition';
+      document.getElementById('btn-45').className = deg === 45
+        ? 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold transition'
+        : 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white font-semibold transition';
+      render();
+    }
+
+    render();
+  </script>
+</body>
+</html>

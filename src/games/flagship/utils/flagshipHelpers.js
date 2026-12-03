@@ -149,7 +149,7 @@ export function formatFlagshipShareText({
     lines.push(metaParts.join(' • '));
   }
 
-  lines.push(`Beat my exact flags 👉 ${challengeUrl}`);
+  lines.push(`Can you identify more flags? 👉 ${challengeUrl}`);
   return lines.join('\n');
 }
 
