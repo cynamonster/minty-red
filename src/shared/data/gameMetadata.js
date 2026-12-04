@@ -12,6 +12,13 @@ export const HUB_METADATA = {
     'Play the Daily Challenge to build your streak or jump into Endless/Infinite mode.',
     'Share your results or challenge friends with a direct seed link.',
   ],
+  overview:
+    'Minty.red is an independent browser-game arcade built for 60-second daily brain warm-ups. Every title runs directly in your mobile or desktop browser with zero downloads, deterministic 00:00 UTC daily seeds, and local streak tracking.',
+  strategyTips: [
+    'Every daily challenge resets at 00:00 UTC, giving all players worldwide the exact same sequence of rounds.',
+    'Use 1v1 Challenge Links after finishing a round to send your exact seed to friends and compare scores.',
+    'Read the detailed rules and strategy breakdowns in our Player Guides to improve your daily averages.',
+  ],
   image: 'https://minty.red/images/og/hub.png',
 };
 
@@ -29,6 +36,12 @@ export const GAME_METADATA = {
       'Use planetary gravity wells to bend your trajectory around obstacles and toward the portal.',
       'Complete all 5 daily rounds in as few launches as possible to maximize your score and streak.',
     ],
+    overview:
+      'OrbitDrop is a 2D Keplerian orbital mechanics puzzle. Instead of flying in a straight line, your micro-probe accelerates through multi-body gravitational fields, letting you curve around planetary obstacles and slingshot into the target beacon.',
+    strategyTips: [
+      'Skimming close to a massive planet produces a sharper gravity assist and higher exit velocity.',
+      'Watch the preview arc carefully before releasing; small angle adjustments near the launch pad create big downstream shifts.',
+    ],
     image: 'https://minty.red/images/og/orbitdrop.png',
     isPublic: true,
   },
@@ -44,6 +57,12 @@ export const GAME_METADATA = {
       'Read the origin and destination cities for the current leg.',
       'Rotate the 360° compass dial to aim along the true spherical (great-circle) bearing from origin to target.',
       'Lock your bearing before time runs out. Closer angular accuracy earns higher points across 5 daily legs.',
+    ],
+    overview:
+      'BEARINGS° challenges your mental map of the globe using real spherical geodesy. On a curved Earth, the shortest path between two distant cities follows a great-circle arc—meaning routes across the Northern Hemisphere often start much farther north than a flat Mercator map suggests.',
+    strategyTips: [
+      'Anchor your cardinal directions first: 0° is North, 90° is East, 180° is South, and 270° is West.',
+      'For high-latitude transoceanic legs (such as North America to Europe or East Asia), aim noticeably poleward of your flat-map intuition.',
     ],
     image: 'https://minty.red/images/og/bearings.png',
     isPublic: true,
@@ -61,6 +80,12 @@ export const GAME_METADATA = {
       'Select or type the matching sovereign country before the steam pressure gauge fills.',
       'Advance through the 5-tier Daily Voyage or challenge friends with an exact-seed 1v1 voyage.',
     ],
+    overview:
+      'Flagship turns vexillology into a high-speed visual decoding puzzle. Each round distills one of 164 sovereign national flags into its pixel-verified color proportions so you learn to recognize countries by palette balance and structural ratios.',
+    strategyTips: [
+      'Pay attention to dominant vs. accent color percentages rather than just checking which colors are present.',
+      'Use a region or layout hint early on tough tiers to preserve your voyage streak before steam pressure peaks.',
+    ],
     image: 'https://minty.red/images/og/flagship.png',
     isPublic: true,
   },
@@ -77,6 +102,12 @@ export const GAME_METADATA = {
       'Pinpoint the artifact’s geographic origin on the world map.',
       'Adjust the timeline scrubber to estimate its creation era and submit your recovery.',
     ],
+    overview:
+      'RELIC is a daily museum archaeology puzzle spanning 3000 BCE to 1900 CE. Each day brings five curated historical objects paired with forensic material notes so you can deduce both where an artifact was crafted and when in human history it originated.',
+    strategyTips: [
+      'Materials such as bronze, terracotta, celadon porcelain, obsidian, or gilded silver are strong clues to both region and century.',
+      'Combine visual motifs and script clues with the archival lab summary before locking in your map pin and era.',
+    ],
     image: 'https://minty.red/images/og/relic.png',
     isPublic: true,
   },
@@ -92,6 +123,12 @@ export const GAME_METADATA = {
       'Examine the featured surname and its linguistic or historical clues.',
       'Select the region or country of origin on the map.',
       'Build your Daily 6 score or test your knowledge in Endless Migration Streak.',
+    ],
+    overview:
+      'Roots explores human geography and linguistics through 500+ global surnames. From patronymics and occupational names to topographic markers, each round traces how family names reflect historic languages and migration corridors.',
+    strategyTips: [
+      'Look for common suffixes and prefixes—such as -sen, -owski, -ez, -escu, Mac-, or Al-—to narrow the language family.',
+      'When two neighboring countries share a linguistic root, use the historical clue to pinpoint the primary homeland.',
     ],
     image: 'https://minty.red/images/og/roots.png',
     isPublic: true,

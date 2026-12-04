@@ -431,82 +431,108 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
           </div>
         </section>
 
-        {/* COMING SOON CABINETS: In-Progress Games */}
-        <section className="mb-4">
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2 px-0.5">
-            <span className="text-amber-400 font-bold tracking-wider">// COMING SOON</span>
-            <span className="text-slate-500 font-semibold font-mono">IN DEVELOPMENT</span>
-          </div>
+        {/* COMING SOON CABINETS: Dev-only preview of in-progress games */}
+        {isDev && (
+          <section className="mb-4">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2 px-0.5">
+              <span className="text-amber-400 font-bold tracking-wider">// COMING SOON</span>
+              <span className="text-slate-500 font-semibold font-mono">IN DEVELOPMENT</span>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-
-          {comingSoonGames.map((g) => {
-            const Icon = g.icon;
-            return (
-              <div
-                key={g.slug}
-                className="group rounded-2xl p-3 bg-slate-950/80 border border-slate-800/80 hover:border-slate-700/80 shadow-md transition-all relative overflow-hidden select-none"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${g.iconBg}`}>
-                      <Icon className="w-4.5 h-4.5 stroke-[2.2]" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 font-mono">
-                        <h3 className="text-sm font-black text-white tracking-tight uppercase truncate">
-                          {g.title}
-                        </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {comingSoonGames.map((g) => {
+                const Icon = g.icon;
+                return (
+                  <div
+                    key={g.slug}
+                    className="group rounded-2xl p-3 bg-slate-950/80 border border-slate-800/80 hover:border-slate-700/80 shadow-md transition-all relative overflow-hidden select-none"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${g.iconBg}`}>
+                          <Icon className="w-4.5 h-4.5 stroke-[2.2]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-mono">
+                            <h3 className="text-sm font-black text-white tracking-tight uppercase truncate">
+                              {g.title}
+                            </h3>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-sans truncate">{g.tagline}</div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 font-sans truncate">{g.tagline}</div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`text-[9px] font-mono px-2 py-0.5 rounded border font-bold flex items-center gap-1.5 uppercase ${g.statusColor}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${g.dotColor} animate-pulse`} />
+                          {g.statusLabel}
+                        </span>
+
+                        <button
+                          onClick={() => {
+                            soundEngine.playTap();
+                            onSelectGame(g.slug);
+                          }}
+                          className="text-[9px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold hover:bg-amber-400 hover:text-slate-950 transition-colors"
+                          title="Test Prototype (Dev)"
+                        >
+                          TEST ⚡
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 pt-1.5 border-t border-slate-900 text-[10px] text-slate-500 font-sans leading-relaxed">
+                      {g.description}
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded border font-bold flex items-center gap-1.5 uppercase ${g.statusColor}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${g.dotColor} animate-pulse`} />
-                      {g.statusLabel}
-                    </span>
-
-                    {isDev && (
-                      <button
-                        onClick={() => {
-                          soundEngine.playTap();
-                          onSelectGame(g.slug);
-                        }}
-                        className="text-[9px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold hover:bg-amber-400 hover:text-slate-950 transition-colors"
-                        title="Test Prototype (Dev)"
-                      >
-                        TEST ⚡
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-2 pt-1.5 border-t border-slate-900 text-[10px] text-slate-500 font-sans leading-relaxed">
-                  {g.description}
-                </div>
-              </div>
-            );
-          })}
+        {/* Editorial Overview, How It Works & Strategy Guides */}
+        <section className="mb-4 rounded-2xl p-4 bg-slate-950/75 border border-slate-800/80 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300">
+              // ABOUT THE DAILY ARCADE &amp; HOW TO PLAY
+            </h2>
+            <a
+              href="/guides.html"
+              className="text-[11px] font-sans font-semibold text-sky-400 hover:text-sky-300 transition-colors shrink-0"
+            >
+              Full Guides →
+            </a>
           </div>
-        </section>
 
-        {/* Hub Instructions / How It Works */}
-        <section className="mb-4 rounded-2xl p-3.5 bg-slate-950/70 border border-slate-800/80">
-          <h2 className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 mb-2">
-            // HOW TO PLAY
-          </h2>
+          <p className="text-xs text-slate-300 font-sans leading-relaxed">
+            {HUB_METADATA.overview}
+          </p>
+
           <ol className="space-y-1.5 text-[11px] text-slate-400 font-sans leading-relaxed list-decimal list-inside">
             {HUB_METADATA.instructions.map((step, idx) => (
               <li key={idx}>{step}</li>
             ))}
           </ol>
+
+          <div className="pt-2 border-t border-slate-800/70 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] font-sans text-slate-400">
+            <div>
+              <strong className="text-slate-200">Geography &amp; Geodesy:</strong>{' '}
+              <a href="/guides.html#bearings" className="text-sky-400 hover:underline">BEARINGS°</a> tests true great-circle compass headings, while{' '}
+              <a href="/guides.html#flagship" className="text-sky-400 hover:underline">Flagship</a> decodes 164 sovereign flags by optical color ratios.
+            </div>
+            <div>
+              <strong className="text-slate-200">History, Etymology &amp; Physics:</strong>{' '}
+              <a href="/guides.html#relic" className="text-sky-400 hover:underline">RELIC</a> explores 5,000 years of museum artifacts,{' '}
+              <a href="/guides.html#roots" className="text-sky-400 hover:underline">Roots</a> traces global surnames, and{' '}
+              <a href="/guides.html#orbitdrop" className="text-sky-400 hover:underline">OrbitDrop</a> simulates 2D Keplerian gravity slingshots.
+            </div>
+          </div>
         </section>
 
-        {/* Global Footer Stats & Policy Links (AdSense-ready, seamless Pass link) */}
-        <footer className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono text-slate-500">
-          <div className="flex items-center gap-3">
+        {/* Global Footer Stats & Policy Links */}
+        <footer className="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <button
               onClick={() => openPassModal(isPassHolder ? 'member' : 'plans')}
               className="text-[11px] text-amber-400 hover:text-amber-500 font-sans flex items-center gap-1 transition-colors"
@@ -525,6 +551,24 @@ export function ArcadeHub({ onSelectGame, onOpenDashboard }) {
               )}
             </button>
             <span className="text-slate-700">·</span>
+            <a
+              href="/guides.html"
+              className="text-[11px] text-slate-400 hover:text-slate-200 font-sans transition-colors"
+            >
+              Guides
+            </a>
+            <a
+              href="/about.html"
+              className="text-[11px] text-slate-400 hover:text-slate-200 font-sans transition-colors"
+            >
+              About
+            </a>
+            <a
+              href="/contact.html"
+              className="text-[11px] text-slate-400 hover:text-slate-200 font-sans transition-colors"
+            >
+              Contact
+            </a>
             <a
               href="/privacy.html"
               className="text-[11px] text-slate-500 hover:text-slate-300 font-sans transition-colors"

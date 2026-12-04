@@ -29,32 +29,56 @@ function buildFallbackRootHtml(meta, isHub = false) {
     .map((step) => `<li>${escapeHtml(step)}</li>`)
     .join('\n          ');
 
-  const gameLinksHtml = publicGames
-    .map((g) => `<li><a href="${g.path}">${escapeHtml(g.shortTitle)}: ${escapeHtml(g.tagline)}</a>: ${escapeHtml(g.description)}</li>`)
+  const tipsHtml = (meta.strategyTips || [])
+    .map((tip) => `<li>${escapeHtml(tip)}</li>`)
     .join('\n          ');
 
+  const gameLinksHtml = publicGames
+    .map((g) => `<li><a href="${g.path}">${escapeHtml(g.shortTitle)}: ${escapeHtml(g.tagline)}</a> — ${escapeHtml(g.description)}</li>`)
+    .join('\n          ');
+
+  const guideLink = isHub ? '/guides.html' : `/guides.html#${escapeHtml(meta.slug)}`;
+
   return `<div id="root">
-      <main style="max-width:680px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;background:#07090e;">
-        <header style="margin-bottom:20px;">
-          <a href="/" style="color:#38bdf8;font-weight:700;text-decoration:none;">Minty.red Arcade</a>
+      <main style="max-width:720px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;background:#07090e;">
+        <header style="margin-bottom:20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+          <a href="/" style="color:#38bdf8;font-weight:800;text-decoration:none;margin-right:auto;">Minty.red Arcade</a>
+          <a href="/guides.html" style="color:#94a3b8;text-decoration:none;font-size:0.9rem;">Game Guides</a>
+          <a href="/about.html" style="color:#94a3b8;text-decoration:none;font-size:0.9rem;">About</a>
+          <a href="/contact.html" style="color:#94a3b8;text-decoration:none;font-size:0.9rem;">Contact</a>
         </header>
         <h1 style="font-size:1.75rem;color:#ffffff;margin:0 0 8px;">${escapeHtml(isHub ? HUB_METADATA.shortTitle : meta.title)}</h1>
-        <p style="color:#94a3b8;line-height:1.6;margin:0 0 16px;">${escapeHtml(meta.description)}</p>
+        <p style="color:#94a3b8;line-height:1.65;margin:0 0 14px;">${escapeHtml(meta.description)}</p>
+        ${meta.overview ? `<p style="color:#cbd5e1;line-height:1.65;margin:0 0 18px;">${escapeHtml(meta.overview)}</p>` : ''}
         <section style="margin-bottom:20px;">
           <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">How to Play</h2>
-          <ol style="padding-left:20px;color:#cbd5e1;line-height:1.6;">
+          <ol style="padding-left:20px;color:#cbd5e1;line-height:1.65;">
           ${instructionsHtml}
           </ol>
         </section>
+        ${
+          tipsHtml
+            ? `<section style="margin-bottom:20px;">
+          <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">Strategy &amp; Scoring Tips</h2>
+          <ul style="padding-left:20px;color:#cbd5e1;line-height:1.65;">
+          ${tipsHtml}
+          </ul>
+          <p style="margin-top:8px;"><a href="${guideLink}" style="color:#38bdf8;">Read the full strategy guide →</a></p>
+        </section>`
+            : ''
+        }
         <section style="margin-bottom:20px;">
-          <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">${isHub ? 'Available Games' : 'More Games on Minty.red'}</h2>
+          <h2 style="font-size:1.05rem;color:#f8fafc;margin:0 0 8px;">${isHub ? 'Available Daily &amp; Arcade Games' : 'More Games on Minty.red'}</h2>
           <ul style="padding-left:20px;color:#cbd5e1;line-height:1.7;">
           ${gameLinksHtml}
           </ul>
         </section>
-        <footer style="border-top:1px solid #1e293b;padding-top:14px;font-size:0.875rem;color:#64748b;">
-          <a href="/" style="color:#38bdf8;margin-right:12px;">Arcade Hub</a>
-          <a href="/privacy.html" style="color:#94a3b8;margin-right:12px;">Privacy Policy</a>
+        <footer style="border-top:1px solid #1e293b;padding-top:14px;font-size:0.875rem;color:#64748b;display:flex;flex-wrap:wrap;gap:12px;">
+          <a href="/" style="color:#38bdf8;">Arcade Hub</a>
+          <a href="/guides.html" style="color:#94a3b8;">Game Guides</a>
+          <a href="/about.html" style="color:#94a3b8;">About</a>
+          <a href="/contact.html" style="color:#94a3b8;">Contact &amp; FAQ</a>
+          <a href="/privacy.html" style="color:#94a3b8;">Privacy Policy</a>
           <a href="/terms.html" style="color:#94a3b8;">Terms of Service</a>
         </footer>
       </main>
@@ -123,9 +147,9 @@ const hubHtml = applyRouteMeta(template, {
 fs.writeFileSync(templatePath, hubHtml, 'utf8');
 console.log('✓ Updated dist/index.html with canonical & hub fallback');
 
-// 2. Prerender each game route (plus legacy bearinglock alias)
+// 2. Prerender each public game route (plus legacy bearinglock alias)
 const routesToPrerender = [
-  ...Object.values(GAME_METADATA).filter((g) => g.slug !== 'ethnos'),
+  ...publicGames,
   { ...GAME_METADATA.bearings, slug: 'bearinglock', path: '/bearinglock' },
 ];
 

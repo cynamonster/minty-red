@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contact &amp; FAQ | Minty.red</title>
+    <meta name="description" content="Contact Minty.red for game feedback, bug reports, Arcade Pass support, or legal inquiries, and read answers to frequently asked questions." />
+    <link rel="canonical" href="https://minty.red/contact.html" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <style>
+      body {
+        margin: 0;
+        background: #07090e;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.7;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 36px 20px 64px;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: center;
+        padding-bottom: 18px;
+        margin-bottom: 24px;
+        border-bottom: 1px solid #1e293b;
+        font-size: 0.875rem;
+      }
+      nav a { color: #94a3b8; text-decoration: none; font-weight: 600; }
+      nav a:hover, nav a.brand { color: #38bdf8; }
+      nav a.brand { font-weight: 800; margin-right: auto; }
+      a { color: #38bdf8; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      h1 { color: #ffffff; font-size: 2rem; margin: 0 0 10px; letter-spacing: -0.02em; }
+      h2 { color: #f8fafc; font-size: 1.2rem; margin-top: 30px; border-bottom: 1px solid #1e293b; padding-bottom: 6px; }
+      h3 { color: #f8fafc; font-size: 1rem; margin: 18px 0 4px; }
+      p, li { color: #cbd5e1; font-size: 0.96rem; }
+      .lead { color: #94a3b8; font-size: 1.05rem; margin-bottom: 24px; }
+      .contact-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 14px;
+        margin: 18px 0;
+      }
+      .card {
+        background: #0b1120;
+        border: 1px solid #1e293b;
+        border-radius: 12px;
+        padding: 16px 18px;
+      }
+      .card strong { display: block; color: #ffffff; margin-bottom: 4px; }
+      footer {
+        margin-top: 40px;
+        padding-top: 18px;
+        border-top: 1px solid #1e293b;
+        font-size: 0.85rem;
+        color: #64748b;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a class="brand" href="/">← Minty.red Arcade</a>
+        <a href="/guides.html">Game Guides</a>
+        <a href="/about.html">About</a>
+        <a href="/contact.html" style="color:#ffffff;">Contact &amp; FAQ</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/terms.html">Terms</a>
+      </nav>
+
+      <h1>Contact &amp; Frequently Asked Questions</h1>
+      <p class="lead">
+        Have a question about a daily puzzle, spotted a data correction, or need help with your
+        Minty Arcade Pass? Reach out using the channels below.
+      </p>
+
+      <h2>Direct Contact</h2>
+      <div class="contact-grid">
+        <div class="card">
+          <strong>General, Editorial &amp; Privacy</strong>
+          <p>
+            For puzzle feedback, dataset corrections, press, or privacy requests:<br />
+            <a href="mailto:legal@minty.red">legal@minty.red</a>
+          </p>
+        </div>
+        <div class="card">
+          <strong>Arcade Pass &amp; Billing Support</strong>
+          <p>
+            For subscription restore links, receipts, or billing questions:<br />
+            <a href="mailto:pass@minty.red">pass@minty.red</a>
+          </p>
+        </div>
+      </div>
+
+      <h2>Frequently Asked Questions</h2>
+
+      <h3>When do Daily Challenges reset?</h3>
+      <p>
+        All daily puzzles on Minty.red reset at <strong>00:00 UTC</strong> every day. A live
+        countdown timer is displayed at the top of the Arcade Hub so you can see exactly when
+        the next set of daily rounds unlocks.
+      </p>
+
+      <h3>Do I need an account to save my streaks?</h3>
+      <p>
+        No. Your daily streaks, high scores, and preferences are saved automatically in your
+        browser's <code>localStorage</code> on your current device. Clearing site data or
+        switching to a private/incognito window will reset local stats.
+      </p>
+
+      <h3>How do 1v1 Challenge Links work?</h3>
+      <p>
+        When you finish a round in supported games, you can copy a direct challenge link
+        (containing a deterministic seed parameter). Anyone who opens that link plays the exact
+        same sequence of puzzles or trajectories so you can compare scores fairly.
+      </p>
+
+      <h3>How do I restore my Minty Arcade Pass on a new device?</h3>
+      <p>
+        Open the <strong>Arcade Pass</strong> modal from the Arcade Hub footer and enter the
+        email address used at checkout to receive a 1-click restore link, or email
+        <a href="mailto:pass@minty.red">pass@minty.red</a> for assistance.
+      </p>
+
+      <h3>Why did a game feel different on mobile vs. desktop?</h3>
+      <p>
+        Every Minty.red game is designed mobile-first with touch gestures (drag-to-aim in
+        OrbitDrop, dial rotation in BEARINGS°, map pinning in RELIC and Roots) while supporting
+        full mouse and keyboard input on desktop browsers.
+      </p>
+
+      <footer>
+        <a href="/">Arcade Hub</a>
+        <a href="/guides.html">Game Guides</a>
+        <a href="/about.html">About</a>
+        <a href="/privacy.html">Privacy Policy</a>
+        <a href="/terms.html">Terms of Service</a>
+      </footer>
+    </main>
+  </body>
+</html>
